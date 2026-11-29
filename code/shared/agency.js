@@ -21,11 +21,14 @@ const publicUrl = () => (process.env.BARRIER_PUBLIC_URL || 'https://barrier-bot-
 // GHL refuses redirect addresses that mention it ("ghl", "highlevel"), so the app's routes live under /oauth/app/.
 const redirectUri = () => `${publicUrl()}/oauth/app/callback`;
 
-function startUrl(env = process.env) {
+// Draft (unpublished) apps also need version_id on the install link: GHL_APP_VERSION_ID, or ?version_id= on /oauth/app/start.
+function startUrl(env = process.env, versionId) {
   if (!env.GHL_CLIENT_ID) return null;
   // GHL_APP_SCOPES (space-separated) overrides the list when the app was saved with a different set of permissions.
   const scope = String(env.GHL_APP_SCOPES || '').trim() || SCOPES.join(' ');
   const q = new URLSearchParams({ response_type: 'code', redirect_uri: redirectUri(), client_id: env.GHL_CLIENT_ID, scope });
+  const v = String(versionId || env.GHL_APP_VERSION_ID || '').trim();
+  if (/^[A-Za-z0-9_-]{6,64}$/.test(v)) q.set('version_id', v);
   return `https://marketplace.gohighlevel.com/oauth/chooselocation?${q}`;
 }
 

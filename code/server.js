@@ -124,7 +124,7 @@ const note = (title, text) => `<!DOCTYPE html><html><head><meta charset="utf-8">
 async function ownerRoutes(req, res, runWithDb) {
   const url = new URL(req.url || '/', 'http://x');
   if (req.method === 'GET' && /^\/oauth\/(app|ghl)\/start$/.test(url.pathname)) {
-    const to = agency.startUrl();
+    const to = agency.startUrl(process.env, url.searchParams.get('version_id'));
     if (!to) { page(res, 500, note('Not ready', 'GHL_CLIENT_ID is not set in Railway yet.')); return true; }
     res.writeHead(302, { Location: to }); res.end(); return true;
   }

@@ -213,6 +213,9 @@ test('agency: redirect avoids the word GHL; agency key is used for making sub-ac
   const url = new URL(agency.startUrl({ GHL_CLIENT_ID: 'id' }));
   assert.doesNotMatch(url.searchParams.get('redirect_uri'), /ghl|highlevel/i);
   assert.equal(new URL(agency.startUrl({ GHL_CLIENT_ID: 'id', GHL_APP_SCOPES: 'a b' })).searchParams.get('scope'), 'a b');
+  assert.equal(new URL(agency.startUrl({ GHL_CLIENT_ID: 'id', GHL_APP_VERSION_ID: 'ver123456' })).searchParams.get('version_id'), 'ver123456');
+  assert.equal(new URL(agency.startUrl({ GHL_CLIENT_ID: 'id' }, 'fromlink99')).searchParams.get('version_id'), 'fromlink99');
+  assert.equal(new URL(agency.startUrl({ GHL_CLIENT_ID: 'id' })).searchParams.get('version_id'), null);
   const seen = [];
   const fetchImpl = async (u, o) => { seen.push([u, o.headers.Authorization]);
     return { ok: true, status: 200, text: async () => JSON.stringify(/snapshots/.test(u) ? { snapshots: [{ id: 'snap1', name: 'BARRIER Template' }] } : { id: 'loc9' }) }; };
