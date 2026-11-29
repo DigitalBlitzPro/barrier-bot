@@ -16,7 +16,7 @@
 - Setup-needed jobs wait daily and alert #barrier-onboarding once.
 - Hands-off (Nov 28): agency Marketplace app (install, refresh, sub-account tokens, create sub-account from the snapshot),
   Grok task page with Done / Can't do (WordPress login entry, live page links), GitHub page publishing.
-  Needs the `barrier_agency_and_tasks` migration applied (waiting on Kenny's approval) before these routes work live.
+  Migration `barrier_agency_and_tasks` applied Nov 28; /oauth/ghl/status answers live ("not installed yet").
 
 ## Not verified (assumptions to check on the first live run)
 - GHL Social Planner: accounts path and the Google platform value; posts need a userId (taken from the sub-account's users).

@@ -3,7 +3,6 @@
 Goal: Kenny does nothing after this. The bot does what has an API; Grok does the click-only jobs from its task page.
 
 ## Kenny
-- [ ] Approve one database update when Claude asks (Supabase migration `barrier_agency_and_tasks`; SQL is at the end of `schema.sql`).
 - [ ] Send Grok the setup doc (`grok-barrier-setup.md`, sent in chat on Nov 28).
 
 ## Grok (detailed steps in the setup doc)
