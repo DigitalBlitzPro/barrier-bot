@@ -225,3 +225,11 @@ test('agency: redirect avoids the word GHL; agency key is used for making sub-ac
   assert.ok(seen.every(([, a]) => a === 'Bearer pit'));
   assert.match(seen[0][0], /companyId=co/);
 });
+
+test('main GHL client gets its token on first use (agency app first)', async () => {
+  const { Ghl } = require('../code/shared/ghl');
+  const seen = [];
+  const g = new Ghl({ resolveToken: async () => 'apptok', fetchImpl: async (u, o) => { seen.push(o.headers.Authorization); return { ok: true, status: 200, text: async () => '{}' }; } });
+  await g.addTags('c1', ['x']);
+  assert.deepEqual(seen, ['Bearer apptok']);
+});

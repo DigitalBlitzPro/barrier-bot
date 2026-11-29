@@ -51,10 +51,11 @@ async function checkKeys() {
     const r = await fetch('https://api.anthropic.com/v1/models?limit=1', { headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' }, signal: AbortSignal.timeout(20000) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
   }) : 'missing';
-  out.ghl = process.env.GHL_LOCATION_TOKEN ? await t(async () => {
+  out.ghl = await t(async () => {
     const { Ghl } = require('./shared/ghl');
     await new Ghl().fieldId('contact.barrier_scan_link');
-  }) : 'missing';
+  });
+  out.ghl_via = require('./shared/ghl').via.last;
   out.secrets_key = (process.env.BARRIER_SECRETS_KEY || '').length >= 32 ? 'ok' : 'missing or too short';
   out.webhook_secret = (process.env.BARRIER_WEBHOOK_SECRET || '').length >= 24 ? 'ok' : 'missing or too short';
   return out;

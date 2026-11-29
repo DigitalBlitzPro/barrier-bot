@@ -1,21 +1,39 @@
 // Writes back to the Digital Blitz GHL account: custom fields and tags on a contact.
-// Token: GHL_LOCATION_TOKEN (Private Integration in the Digital Blitz sub-account: Contacts view/edit, Custom Fields view).
+// Token: the agency app's token for the Digital Blitz sub-account (shared/agency.js). GHL_LOCATION_TOKEN (a Private
+// Integration) is only a fallback, so deleting that key once the app works breaks nothing.
 
 const BASE = 'https://services.leadconnectorhq.com';
 const LOCATION_ID = () => process.env.GHL_LOCATION_ID || 'SLKT3cS69kwK14GJePYt';
 
+const via = { last: null };
+
+async function defaultToken() {
+  try {
+    const { withDb } = require('./db');
+    const agency = require('./agency');
+    const t = await withDb(async (db) => ((await agency.agencyToken(db)) ? agency.locationToken(db, LOCATION_ID()) : null));
+    if (t) { via.last = 'agency app'; return t; }
+  } catch (e) {
+    if (!process.env.GHL_LOCATION_TOKEN) throw e;
+  }
+  if (!process.env.GHL_LOCATION_TOKEN) throw new Error('no GHL access: the agency app is not installed and GHL_LOCATION_TOKEN is not set');
+  via.last = 'GHL_LOCATION_TOKEN';
+  return process.env.GHL_LOCATION_TOKEN;
+}
+
 class Ghl {
-  constructor({ token = process.env.GHL_LOCATION_TOKEN, fetchImpl = fetch } = {}) {
-    if (!token) throw new Error('GHL_LOCATION_TOKEN is not set');
+  constructor({ token = null, fetchImpl = fetch, resolveToken } = {}) {
     this.token = token;
+    this.resolveToken = resolveToken || defaultToken;
     this.fetch = fetchImpl;
     this.fieldIds = null;
   }
 
   async call(method, path, body) {
+    const token = this.token || (this.token = await this.resolveToken());
     const res = await this.fetch(`${BASE}${path}`, {
       method,
-      headers: { Authorization: `Bearer ${this.token}`, Version: '2021-07-28', 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, Version: '2021-07-28', 'Content-Type': 'application/json', Accept: 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(30000),
     });
@@ -62,4 +80,4 @@ class Ghl {
   }
 }
 
-module.exports = { Ghl };
+module.exports = { via, Ghl };
