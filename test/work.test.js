@@ -233,3 +233,14 @@ test('main GHL client gets its token on first use (agency app first)', async () 
   await g.addTags('c1', ['x']);
   assert.deepEqual(seen, ['Bearer apptok']);
 });
+
+test('registered city is filled from the address city only when blank', async () => {
+  const { fillRegisteredCity } = require('../code/routes');
+  const set = [];
+  const ghl = { async setFieldsByName(id, f) { set.push([id, f]); } };
+  const db = (row) => ({ async query() { return { rows: row ? [row] : [] }; } });
+  assert.equal(await fillRegisteredCity(db({ ghl_contact_id: 'c1', registered_city: 'Grand Rapids' }), 1, { ghl }), 'Grand Rapids');
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(set, [['c1', { 'Barrier - Registered City': 'Grand Rapids' }]]);
+  assert.equal(await fillRegisteredCity(db(null), 1, { ghl }), null);
+});

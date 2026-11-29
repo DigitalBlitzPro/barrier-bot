@@ -26,7 +26,20 @@ async function upsertClient(db, contactId, fields, raw) {
     `insert into barrier.clients (${names.join(', ')}) values (${names.map((_, i) => `$${i + 1}`).join(', ')})
      on conflict (ghl_contact_id) do update set ${sets.join(', ')} returning id, status`,
     cols.includes('status') ? [...vals, ORDER] : vals);
+  await fillRegisteredCity(db, r.rows[0].id);
   return r.rows[0];
+}
+
+// The territory is "Barrier - Registered City" (from the scan form). A client who bought without a scan only has the
+// address city: copy it over, here and in GHL, so city alerts and the city-conflict check never see a blank.
+async function fillRegisteredCity(db, clientId, { ghl } = {}) {
+  const r = await db.query(`update barrier.clients set registered_city = city, updated_at = now()
+    where id = $1 and coalesce(trim(registered_city), '') = '' and coalesce(trim(city), '') <> '' returning ghl_contact_id, registered_city`, [clientId]);
+  const row = r.rows[0];
+  if (!row) return null;
+  Promise.resolve().then(() => (ghl || new (require('./shared/ghl').Ghl)()).setFieldsByName(row.ghl_contact_id, { 'Barrier - Registered City': row.registered_city }))
+    .catch((e) => console.error('[registered city]', e.message));
+  return row.registered_city;
 }
 
 async function saveEvent(db, path, contactId, locationId, body) {
@@ -184,4 +197,4 @@ async function handle(db, path, body) {
   return { status: 200, body: { ok: true, eventId, ...result } };
 }
 
-module.exports = { handle, ROUTES, upsertClient, planFromTags, redact };
+module.exports = { fillRegisteredCity, handle, ROUTES, upsertClient, planFromTags, redact };

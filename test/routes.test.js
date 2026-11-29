@@ -27,8 +27,9 @@ test('client/create saves the event, the client and one baseline audit job', asy
   assert.match(db.calls[0].sql, /insert into barrier.events/);
   assert.match(db.calls[1].sql, /insert into barrier.clients/);
   assert.ok(db.calls[1].params.includes('new_website'));
-  assert.match(db.calls[2].sql, /insert into barrier.jobs/);
-  assert.equal(db.calls[2].params[0], 'baseline_audit');
+  assert.match(db.calls[2].sql, /set registered_city = city/);
+  assert.match(db.calls[3].sql, /insert into barrier.jobs/);
+  assert.equal(db.calls[3].params[0], 'baseline_audit');
 });
 
 test('client/update queues sub-account creation, the access check and the city check', async () => {
