@@ -175,7 +175,7 @@ test('sub-account creation saves the id and gives Grok the Google connect task o
   const calls = [];
   const db = { async query(sql, p) { calls.push(sql); if (/from barrier.clients/.test(sql)) return { rows: [{ id: 1, company: 'X', registered_city: 'Mesa' }] };
     if (/insert into barrier.grok_tasks/.test(sql)) return { rows: [{ id: 5 }] }; return { rows: [] }; } };
-  const out = await createSubaccount({ db, job: { client_id: 1 }, deps: { createLocation: async () => 'locNEW123456', notify: async () => {} } });
+  const out = await createSubaccount({ db, job: { client_id: 1 }, deps: { createLocation: async () => 'locNEW123456', locationToken: async () => 'tok', notify: async () => {} } });
   assert.equal(out.locationId, 'locNEW123456');
   assert.ok(calls.some((s) => /set ghl_location_id/.test(s)));
   assert.ok(calls.some((s) => /grok_tasks/.test(s)));

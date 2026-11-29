@@ -57,6 +57,15 @@ async function createSubaccount({ db, job, deps = {} }) {
     await db.query('update barrier.clients set ghl_location_id = $2, updated_at = now() where id = $1', [c.id, locationId]);
     await (deps.notify || alert)('onboarding', `Sub-account made for ${c.company} (${locationId}). Grok has the task to connect their Google profile.`);
   }
+  // New sub-accounts don't always get the agency app automatically. If the bot can't reach this one, Grok installs it.
+  const reach = deps.locationToken || agency.locationToken;
+  try { await reach(db, locationId, { fetchImpl: deps.fetchImpl }); } catch (e) {
+    await addTask(db, { clientId: c.id, kind: 'app_install', title: `${c.company}: add the Barrier Bot app to their sub-account`,
+      instructions: `The bot can't reach ${c.company}'s new sub-account (${locationId}) yet.
+1. In GoHighLevel Agency view: App Marketplace > Barrier Bot > Manage (or Install).
+2. Add the sub-account "${c.company}" to the app's sub-accounts. Save.
+3. Click Done. Error the bot saw: ${String(e.message).slice(0, 150)}`, dedupeKey: `${c.id}:app_install` });
+  }
   await addTask(db, { clientId: c.id, kind: 'gbp_connect', title: `${c.company}: connect Google Business Profile`, instructions: GBP_CONNECT(c), dedupeKey: `${c.id}:gbp_connect` });
   return { locationId };
 }
