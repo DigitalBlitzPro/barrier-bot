@@ -18,11 +18,14 @@ const SCOPES = [
 ];
 
 const publicUrl = () => (process.env.BARRIER_PUBLIC_URL || 'https://barrier-bot-production.up.railway.app').replace(/\/$/, '');
-const redirectUri = () => `${publicUrl()}/oauth/ghl/callback`;
+// GHL refuses redirect addresses that mention it ("ghl", "highlevel"), so the app's routes live under /oauth/app/.
+const redirectUri = () => `${publicUrl()}/oauth/app/callback`;
 
 function startUrl(env = process.env) {
   if (!env.GHL_CLIENT_ID) return null;
-  const q = new URLSearchParams({ response_type: 'code', redirect_uri: redirectUri(), client_id: env.GHL_CLIENT_ID, scope: SCOPES.join(' ') });
+  // GHL_APP_SCOPES (space-separated) overrides the list when the app was saved with a different set of permissions.
+  const scope = String(env.GHL_APP_SCOPES || '').trim() || SCOPES.join(' ');
+  const q = new URLSearchParams({ response_type: 'code', redirect_uri: redirectUri(), client_id: env.GHL_CLIENT_ID, scope });
   return `https://marketplace.gohighlevel.com/oauth/chooselocation?${q}`;
 }
 
@@ -73,8 +76,12 @@ async function requireAgency(db, opts) {
   return v;
 }
 
-async function agencyCall(db, method, path, body, { version = '2021-07-28', fetchImpl = fetch, form = false, env } = {}) {
-  const v = await requireAgency(db, { fetchImpl, env });
+// Agency-only calls (create sub-account, list snapshots) can use an agency Private Integration (GHL_AGENCY_TOKEN +
+// GHL_COMPANY_ID) when the app's own permissions don't include them. Sub-account tokens always come from the app.
+async function agencyCall(db, method, path, body, { version = '2021-07-28', fetchImpl = fetch, form = false, env = process.env, usePit = false } = {}) {
+  const v = usePit && env.GHL_AGENCY_TOKEN
+    ? { access_token: env.GHL_AGENCY_TOKEN, companyId: env.GHL_COMPANY_ID || (await agencyToken(db, { fetchImpl, env }).catch(() => null))?.companyId }
+    : await requireAgency(db, { fetchImpl, env });
   const res = await fetchImpl(`${BASE}${path}`, {
     method,
     headers: { Authorization: `Bearer ${v.access_token}`, Version: version, Accept: 'application/json',
@@ -104,23 +111,29 @@ async function locationToken(db, locationId, { fetchImpl = fetch, env } = {}) {
   return r.access_token;
 }
 
+async function companyId(db, opts = {}) {
+  const env = opts.env || process.env;
+  if (env.GHL_COMPANY_ID) return env.GHL_COMPANY_ID;
+  return (await requireAgency(db, opts)).companyId;
+}
+
 async function findSnapshot(db, opts = {}) {
-  const v = await requireAgency(db, opts);
-  const { json } = await agencyCall(db, 'GET', `/snapshots/?companyId=${v.companyId}`, null, opts);
+  const cid = await companyId(db, opts);
+  const { json } = await agencyCall(db, 'GET', `/snapshots/?companyId=${cid}`, null, { ...opts, usePit: true });
   const s = (json.snapshots || []).find((x) => /^barrier template/i.test(String(x.name || '').trim()));
   if (!s) throw new NeedsSetup('no snapshot named "BARRIER Template" in Account Snapshots (Grok setup doc, Part 4).');
   return s.id;
 }
 
 async function createLocation(db, c, opts = {}) {
-  const v = await requireAgency(db, opts);
+  const v = { companyId: await companyId(db, opts) };
   const snapshotId = await findSnapshot(db, opts);
   const [first, ...rest] = String(c.owner_name || '').split(' ');
   const { json } = await agencyCall(db, 'POST', '/locations/', {
     name: c.company, phone: c.phone || undefined, companyId: v.companyId, address: c.street_address || undefined, city: c.city || undefined,
     state: c.state || undefined, country: 'US', postalCode: c.postal_code || undefined, website: c.website || undefined,
     prospectInfo: { firstName: first || c.company, lastName: rest.join(' ') || '-', email: c.email || undefined }, snapshotId,
-  }, opts);
+  }, { ...opts, usePit: true });
   return json.id || json.location?.id;
 }
 

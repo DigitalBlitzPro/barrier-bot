@@ -207,3 +207,18 @@ test('Grok website task fits the platform', () => {
   assert.equal(websiteTask({ company: 'X', website_platform: 'Wix' }).kind, 'website_accept');
   assert.equal(websiteTask({ company: 'X', website_platform: "Don't know", raw_fields: { 'Barrier - Web Person': 'Joe, joe@x.com' } }).kind, 'website_web_person');
 });
+
+test('agency: redirect avoids the word GHL; agency key is used for making sub-accounts', async () => {
+  const agency = require('../code/shared/agency');
+  const url = new URL(agency.startUrl({ GHL_CLIENT_ID: 'id' }));
+  assert.doesNotMatch(url.searchParams.get('redirect_uri'), /ghl|highlevel/i);
+  assert.equal(new URL(agency.startUrl({ GHL_CLIENT_ID: 'id', GHL_APP_SCOPES: 'a b' })).searchParams.get('scope'), 'a b');
+  const seen = [];
+  const fetchImpl = async (u, o) => { seen.push([u, o.headers.Authorization]);
+    return { ok: true, status: 200, text: async () => JSON.stringify(/snapshots/.test(u) ? { snapshots: [{ id: 'snap1', name: 'BARRIER Template' }] } : { id: 'loc9' }) }; };
+  const db = { async query() { return { rows: [] }; } };
+  const id = await agency.createLocation(db, { company: 'X' }, { fetchImpl, env: { GHL_AGENCY_TOKEN: 'pit', GHL_COMPANY_ID: 'co' } });
+  assert.equal(id, 'loc9');
+  assert.ok(seen.every(([, a]) => a === 'Bearer pit'));
+  assert.match(seen[0][0], /companyId=co/);
+});

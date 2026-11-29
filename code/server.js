@@ -123,21 +123,21 @@ const note = (title, text) => `<!DOCTYPE html><html><head><meta charset="utf-8">
 // Agency app install (Grok setup doc, Part 3) and Grok's task page (Part 8).
 async function ownerRoutes(req, res, runWithDb) {
   const url = new URL(req.url || '/', 'http://x');
-  if (req.method === 'GET' && url.pathname === '/oauth/ghl/start') {
+  if (req.method === 'GET' && /^\/oauth\/(app|ghl)\/start$/.test(url.pathname)) {
     const to = agency.startUrl();
     if (!to) { page(res, 500, note('Not ready', 'GHL_CLIENT_ID is not set in Railway yet.')); return true; }
     res.writeHead(302, { Location: to }); res.end(); return true;
   }
-  if (req.method === 'GET' && url.pathname === '/oauth/ghl/callback') {
+  if (req.method === 'GET' && /^\/oauth\/(app|ghl)\/callback$/.test(url.pathname)) {
     const code = url.searchParams.get('code');
-    if (!code) { page(res, 400, note('No code', 'GHL did not send an install code. Start again from /oauth/ghl/start.')); return true; }
+    if (!code) { page(res, 400, note('No code', 'GHL did not send an install code. Start again from /oauth/app/start.')); return true; }
     try {
       await runWithDb((db) => agency.finishInstall(db, code));
       page(res, 200, note('Barrier Bot is connected to your agency.', 'You can close this tab.'));
     } catch (e) { page(res, 500, note('Install failed', String(e.message).replace(/[<>&]/g, ''))); }
     return true;
   }
-  if (req.method === 'GET' && url.pathname === '/oauth/ghl/status') {
+  if (req.method === 'GET' && /^\/oauth\/(app|ghl)\/status$/.test(url.pathname)) {
     try { send(res, 200, await runWithDb((db) => agency.status(db))); } catch (e) { send(res, 500, { connected: false, reason: e.message }); }
     return true;
   }
