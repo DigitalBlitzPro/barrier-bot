@@ -146,7 +146,12 @@ async function status(db, opts = {}) {
   if (v.error) return { connected: false, reason: v.error };
   let subAccounts = null;
   try { subAccounts = ((await agencyCall(db, 'GET', `/locations/search?companyId=${v.companyId}&limit=100`, null, opts)).json.locations || []).length; } catch { /* scope missing */ }
-  return { connected: true, companyId: v.companyId, subAccounts };
+  // Proves the two things the bot relies on: a token for a real sub-account (the Barrier template) and the snapshot.
+  const template = (opts.env || process.env).BARRIER_TEMPLATE_LOCATION || '7OqBf9lvKvlbdJWwhYvb';
+  let subAccountToken = false, snapshot = false;
+  try { subAccountToken = !!(await locationToken(db, template, opts)); } catch (e) { subAccountToken = `no: ${String(e.message).slice(0, 120)}`; }
+  try { snapshot = !!(await findSnapshot(db, opts)); } catch (e) { snapshot = `no: ${String(e.message).slice(0, 120)}`; }
+  return { connected: true, subAccounts, subAccountToken, snapshot, agencyKey: !!(opts.env || process.env).GHL_AGENCY_TOKEN };
 }
 
 module.exports = { startUrl, finishInstall, agencyToken, locationToken, createLocation, findSnapshot, status, SCOPES, _cache: cache };
