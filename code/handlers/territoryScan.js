@@ -162,7 +162,7 @@ async function territoryScan({ db, job, deps = {} }) {
   const offerDeadline = addDays(new Date(), OFFER_DAYS);
   scan.offerDeadline = offerDeadline;
 
-  const token = crypto.randomBytes(12).toString('base64url');
+  const token = require('../shared/linkToken').linkToken();
   await db.query('insert into barrier.scans (token, client_id, job_id, data) values ($1, $2, $3, $4)', [token, c.id, job.id, JSON.stringify(scan)]);
   const usd = dfs.spent + verdict.usd;
   await db.query('insert into barrier.spend (client_id, job_id, vendor, usd) values ($1, $2, $3, $4), ($1, $2, $5, $6)', [c.id, job.id, 'dataforseo', dfs.spent, 'anthropic', verdict.usd]);

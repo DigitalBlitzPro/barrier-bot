@@ -17,7 +17,7 @@ async function loadClient(db, id) {
 // Every client gets one private dashboard link, made the first time it's needed.
 async function ensureDashToken(db, c) {
   if (c.dash_token) return c.dash_token;
-  const token = crypto.randomBytes(12).toString('base64url');
+  const token = require('../shared/linkToken').linkToken();
   await db.query('update barrier.clients set dash_token = coalesce(dash_token, $2) where id = $1', [c.id, token]);
   return (await db.query('select dash_token from barrier.clients where id = $1', [c.id])).rows[0].dash_token;
 }

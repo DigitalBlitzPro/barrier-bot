@@ -244,3 +244,8 @@ test('registered city is filled from the address city only when blank', async ()
   assert.deepEqual(set, [['c1', { 'Barrier - Registered City': 'Grand Rapids' }]]);
   assert.equal(await fillRegisteredCity(db(null), 1, { ghl }), null);
 });
+
+test('link codes are letters and digits only, so linkifiers never cut them off', () => {
+  const { linkToken } = require('../code/shared/linkToken');
+  for (let i = 0; i < 200; i++) assert.match(linkToken(), /^[A-Za-z0-9]{18}$/);
+});

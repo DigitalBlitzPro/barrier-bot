@@ -33,7 +33,7 @@ function postTimes(start, now = new Date()) {
   });
 }
 
-const token = () => crypto.randomBytes(12).toString('base64url');
+const token = () => require('../shared/linkToken').linkToken();
 
 async function monthlyWork({ db, job, deps = {} }) {
   const c = await loadClient(db, job.client_id);
