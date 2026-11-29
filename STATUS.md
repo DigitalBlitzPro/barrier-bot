@@ -18,6 +18,13 @@
   Grok task page with Done / Can't do (WordPress login entry, live page links), GitHub page publishing.
   Migration `barrier_agency_and_tasks` applied Nov 28; /oauth/app/status answers live ("not installed yet").
 
+## GHL agency app (verified live Nov 28)
+- Private Marketplace app "Barrier Bot", app ID `6b0b9ca31826285e7e0e7a36` (target Sub-Account, installs Agency and Sub-Account,
+  bulk install, auto-install on future sub-accounts). Installed on the whole agency: 28 sub-accounts.
+- `/oauth/app/status` live: connected, sub-account token for the template works, "BARRIER Template" snapshot found, agency key set.
+- Railway: GHL_CLIENT_ID, GHL_CLIENT_SECRET, GHL_APP_SCOPES (the app's 20 scopes), GHL_AGENCY_TOKEN, GHL_COMPANY_ID.
+- While the app is a draft, a re-install needs `/oauth/app/start?version_id=<app id>` (or set GHL_APP_VERSION_ID).
+
 ## Not verified (assumptions to check on the first live run)
 - GHL Social Planner: accounts path and the Google platform value; posts need a userId (taken from the sub-account's users).
 - GorillaDesk field names (customer phone/email, tech) and auth header; FieldRoutes `dateCompleted` filter and `employee/search` as the key test.
