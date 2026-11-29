@@ -37,6 +37,11 @@ const token = () => crypto.randomBytes(12).toString('base64url');
 
 async function monthlyWork({ db, job, deps = {} }) {
   const c = await loadClient(db, job.client_id);
+  // No address on the onboarding form: take the state from the Google profile the measurements found.
+  if (!c.state) {
+    const snap = (await db.query(`select data->>'state' as state from barrier.snapshots where client_id = $1 and data ? 'state' order by created_at desc limit 1`, [c.id])).rows[0];
+    if (snap && snap.state) c.state = snap.state;
+  }
   const cycle = Number(String(job.dedupe_key || '').split(':').pop()) || 0;
   const now = deps.now || new Date();
   const ask = deps.ask ? { ask: deps.ask } : {};
