@@ -11,6 +11,10 @@ const { startWorker } = require('./worker');
 const { startScheduler } = require('./scheduler');
 const { renderScan } = require('./scanPage');
 const { renderDash, loadDash, renderWork } = require('./dashPage');
+const agency = require('./shared/agency');
+const { renderTasks } = require('./grokPage');
+const { markTask } = require('./shared/grokTasks');
+const { encrypt } = require('./shared/secrets');
 const { cityHolders } = require('./shared/city');
 
 const MAX_BODY = 1024 * 1024;
@@ -98,6 +102,83 @@ function readJson(req) {
   });
 }
 
+function readForm(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > 100000) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString('utf8')))));
+    req.on('error', reject);
+  });
+}
+
+function sameSecret(given, expected) {
+  if (!expected || expected.length < 24 || !given) return false;
+  const a = Buffer.from(String(given)); const b = Buffer.from(String(expected));
+  return a.length === b.length && require('crypto').timingSafeEqual(a, b);
+}
+
+const page = (res, status, html) => { res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }); res.end(html); };
+const note = (title, text) => `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body style="font:17px/1.5 system-ui;max-width:640px;margin:40px auto;padding:0 16px"><h1>${title}</h1><p>${text}</p></body></html>`;
+
+// Agency app install (Grok setup doc, Part 3) and Grok's task page (Part 8).
+async function ownerRoutes(req, res, runWithDb) {
+  const url = new URL(req.url || '/', 'http://x');
+  if (req.method === 'GET' && url.pathname === '/oauth/ghl/start') {
+    const to = agency.startUrl();
+    if (!to) { page(res, 500, note('Not ready', 'GHL_CLIENT_ID is not set in Railway yet.')); return true; }
+    res.writeHead(302, { Location: to }); res.end(); return true;
+  }
+  if (req.method === 'GET' && url.pathname === '/oauth/ghl/callback') {
+    const code = url.searchParams.get('code');
+    if (!code) { page(res, 400, note('No code', 'GHL did not send an install code. Start again from /oauth/ghl/start.')); return true; }
+    try {
+      await runWithDb((db) => agency.finishInstall(db, code));
+      page(res, 200, note('Barrier Bot is connected to your agency.', 'You can close this tab.'));
+    } catch (e) { page(res, 500, note('Install failed', String(e.message).replace(/[<>&]/g, ''))); }
+    return true;
+  }
+  if (req.method === 'GET' && url.pathname === '/oauth/ghl/status') {
+    try { send(res, 200, await runWithDb((db) => agency.status(db))); } catch (e) { send(res, 500, { connected: false, reason: e.message }); }
+    return true;
+  }
+  const g = /^\/grok\/([^/]+)(?:\/task\/(\d+)\/(done|cant))?\/?$/.exec(url.pathname);
+  if (!g) return false;
+  if (!sameSecret(g[1], process.env.GROK_TASKS_SECRET)) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found'); return true; }
+  const base = `/grok/${g[1]}`;
+  try {
+    if (req.method === 'GET' && !g[2]) {
+      const tasks = await runWithDb(async (db) => (await db.query(`select * from barrier.grok_tasks where status = 'open' order by created_at`)).rows);
+      page(res, 200, renderTasks(tasks, base)); return true;
+    }
+    if (req.method === 'POST' && g[2]) {
+      const form = await readForm(req);
+      await runWithDb(async (db) => {
+        const id = Number(g[2]);
+        const t = (await db.query('select * from barrier.grok_tasks where id = $1', [id])).rows[0];
+        if (!t) return;
+        if (g[3] === 'done' && t.data && t.data.form === 'wordpress') {
+          if (!form.wp_user || !form.wp_app_password) throw new Error('username and application password are both needed');
+          await db.query(`update barrier.clients set website_login_enc = $2, website_access = 'wordpress', updated_at = now() where id = $1`,
+            [t.client_id, encrypt(JSON.stringify({ url: form.wp_url || null, user: form.wp_user.trim(), appPassword: form.wp_app_password.trim() }))]);
+        }
+        if (g[3] === 'done' && t.kind === 'publish_pages') {
+          for (const wid of t.data.workIds || []) {
+            const live = String(form[`url_${wid}`] || '').trim();
+            await db.query(`update barrier.work_items set status = 'published', published_at = now(),
+              body = case when $2 <> '' then body || jsonb_build_object('url', $2::text) else body end, updated_at = now() where id = $1`, [wid, /^https?:\/\//.test(live) ? live : '']);
+          }
+        }
+        if (g[3] === 'done' && /^website_/.test(t.kind) && t.kind !== 'website_web_person') {
+          await db.query(`update barrier.clients set website_access = coalesce(website_access, 'grok'), updated_at = now() where id = $1`, [t.client_id]);
+        }
+        await markTask(db, id, { status: g[3], note: form.note });
+      });
+      res.writeHead(303, { Location: base }); res.end(); return true;
+    }
+  } catch (e) { page(res, 400, note('That didn\'t work', String(e.message).replace(/[<>&]/g, ''))); return true; }
+  res.writeHead(405); res.end(); return true;
+}
+
 function createServer({ runWithDb = withDb } = {}) {
   return http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true });
@@ -129,6 +210,7 @@ function createServer({ runWithDb = withDb } = {}) {
       }
     }
     // A client's private dashboard, and previews of pages written for them.
+    if (/^\/(oauth|grok)\//.test(req.url || '') && await ownerRoutes(req, res, runWithDb)) return;
     const dashMatch = req.method === 'GET' && /^\/(dash|work)\/([A-Za-z0-9_-]{10,40})\/?(?:\?.*)?$/.exec(req.url || '');
     if (dashMatch) {
       try {

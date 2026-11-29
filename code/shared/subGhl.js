@@ -14,9 +14,16 @@ class SubGhl {
     this.fetch = fetchImpl;
   }
 
-  static forClient(c, { fetchImpl } = {}) {
-    if (!c.ghl_location_id) throw new NeedsSetup(`${c.company} has no GHL sub-account id on file yet. Create the sub-account, then submit its id and token through the sub-account token form.`);
-    if (!c.ghl_location_token_enc) throw new NeedsSetup(`${c.company}'s sub-account token is missing. In the sub-account: Settings > Private Integrations > new token (Social Planner, Users, Contacts, Custom Fields), then submit it through the sub-account token form.`);
+  // Prefers the agency app (a fresh token for any sub-account); falls back to a stored per-sub-account token.
+  static async forClient(c, { fetchImpl, db } = {}) {
+    if (!c.ghl_location_id) throw new NeedsSetup(`${c.company} has no GHL sub-account yet; the create_subaccount job makes it once the agency app is installed.`);
+    if (db) {
+      const agency = require('./agency');
+      if (await agency.agencyToken(db).catch(() => null)) {
+        return new SubGhl({ locationId: c.ghl_location_id, token: await agency.locationToken(db, c.ghl_location_id, { fetchImpl }), fetchImpl });
+      }
+    }
+    if (!c.ghl_location_token_enc) throw new NeedsSetup('the Barrier Bot GHL app is not installed on the agency yet (Grok setup doc, Part 3).');
     return new SubGhl({ locationId: c.ghl_location_id, token: decrypt(c.ghl_location_token_enc), fetchImpl });
   }
 
@@ -40,7 +47,7 @@ class SubGhl {
     catch (e) { if (e instanceof NeedsSetup) throw e; r = await this.call('GET', `/social-media-posting/${this.locationId}/accounts`, null, '2023-02-21'); }
     const list = r.results?.accounts || r.accounts || r.results || [];
     const g = (Array.isArray(list) ? list : []).find((a) => /google|gmb|gbp/i.test(String(a.platform || a.type || '')) && !a.isExpired && a.deleted !== true);
-    if (!g) throw new NeedsSetup('Google Business Profile is not connected in the client\'s Social Planner. In the sub-account: Marketing > Social Planner > Settings > connect Google Business Profile.');
+    if (!g) throw new NeedsSetup('Google Business Profile is not connected in the client\'s Social Planner yet (a Grok task covers it).');
     return g;
   }
 

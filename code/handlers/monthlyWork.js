@@ -12,6 +12,8 @@ const { wpLogin, publishToWordPress } = require('../shared/wordpress');
 const { NeedsSetup } = require('../shared/queue');
 const { logSpend } = require('../shared/measure');
 const { alert } = require('../shared/alert');
+const { addTask, publishTask } = require('../shared/grokTasks');
+const { publishToGitHub, siteRepo } = require('../shared/github');
 const { addMonths } = require('../scheduler');
 
 const DAY = 86400000;
@@ -80,13 +82,17 @@ async function monthlyWork({ db, job, deps = {} }) {
   }
   await logSpend(db, { clientId: c.id, jobId: job.id, vendor: 'anthropic', usd });
 
-  // 3. Pages and article: WordPress if we can, otherwise a preview link for Kenny.
+  // 3. Pages and article: straight onto the site where there's an API (WordPress, GitHub sites we built);
+  //    on every other platform Grok publishes them from its task page.
   const login = wpLogin(c);
+  const repo = siteRepo(c);
   const waiting = [];
   for (const w of items.filter((x) => ['local_page', 'article'].includes(x.kind) && ['draft', 'ready'].includes(x.status))) {
-    if (login) {
+    if (login || repo) {
       try {
-        const out = await (deps.publishToWordPress || publishToWordPress)(login, { kind: w.kind, page: w.body }, deps.fetchImpl);
+        const out = login
+          ? await (deps.publishToWordPress || publishToWordPress)(login, { kind: w.kind, page: w.body }, deps.fetchImpl)
+          : await (deps.publishToGitHub || publishToGitHub)(repo, { kind: w.kind, page: w.body, client: c }, deps.fetchImpl);
         await db.query(`update barrier.work_items set status = 'published', published_at = now(), external_id = $2, body = body || jsonb_build_object('url', $3::text), updated_at = now() where id = $1`, [w.id, out.id, out.url]);
         w.status = 'published';
         continue;
@@ -99,19 +105,16 @@ async function monthlyWork({ db, job, deps = {} }) {
     waiting.push(w);
   }
   if (waiting.length) {
-    const first = !items.some((x) => x.body && x.body.noted);
-    if (first) {
-      await notify('clients', `${c.company}: ${waiting.length} new page${waiting.length > 1 ? 's' : ''} ready to put on ${c.website || 'their site'} ` +
-        `(${login ? 'WordPress publishing failed' : 'no WordPress login on file'}):\n${waiting.map((w) => `• ${w.title}: ${publicUrl()}/work/${w.token}`).join('\n')}`);
-      await db.query(`update barrier.work_items set body = body || '{"noted":true}'::jsonb where id = any($1::bigint[])`, [waiting.map((w) => w.id)]);
-    }
+    const t = publishTask(c, waiting, publicUrl());
+    const created = await addTask(db, { clientId: c.id, ...t, dedupeKey: `${c.id}:publish:${cycle}` });
+    if (created && (login || repo)) await notify('clients', `${c.company}: automatic publishing failed, so Grok got a task to publish ${waiting.length} page(s). Error: ${waiting[0].error || 'see work_items'}`);
   }
 
   // 4. Google posts: schedule in the client's Social Planner.
   const drafts = items.filter((x) => x.kind === 'gbp_post' && x.status === 'draft');
   let scheduled = items.filter((x) => x.kind === 'gbp_post' && x.status === 'scheduled').length;
   if (drafts.length) {
-    const sub = deps.sub || SubGhl.forClient(c, { fetchImpl: deps.fetchImpl }); // throws NeedsSetup if not set up
+    const sub = deps.sub || await SubGhl.forClient(c, { fetchImpl: deps.fetchImpl, db }); // throws NeedsSetup if not set up
     const account = await sub.googleAccount();
     const monthStart = c.activated_at ? addMonths(c.activated_at, cycle) : now;
     const times = postTimes(monthStart, now).slice(POSTS - drafts.length);

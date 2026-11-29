@@ -68,7 +68,10 @@ function workDb(client) {
       }
       const m = /update barrier.work_items set status = '(\w+)'/.exec(sql);
       if (m) { const w = items.find((x) => x.id === p[0]); w.status = m[1]; return { rows: [] }; }
-      if (/update barrier.work_items set body/.test(sql)) { for (const id of p[0]) items.find((x) => x.id === id).body.noted = true; return { rows: [] }; }
+      if (/insert into barrier.grok_tasks/.test(sql)) {
+        if (jobs.some((t) => t.dedupe === p[5])) return { rows: [] };
+        jobs.push({ dedupe: p[5], title: p[2], instructions: p[3] }); return { rows: [{ id: jobs.length }] };
+      }
       return { rows: [] };
     },
   };
@@ -93,12 +96,13 @@ test('monthlyWork writes 4 posts, 2 pages and an article, schedules posts, and n
   const page = db.items.find((w) => w.kind === 'local_page');
   assert.equal(page.body.slug, 'ant-control-mesa');
   assert.doesNotMatch(page.body.html, /script|onclick|100% safe/);
-  assert.equal(notes.length, 1);
-  assert.match(notes[0], /\/work\//);
+  assert.equal(db.jobs.length, 1);
+  assert.match(db.jobs[0].instructions, /\/work\//);
+  assert.equal(notes.length, 0);
   await monthlyWork({ db, job: { id: 1, client_id: 3, dedupe_key: '3:work:0' }, deps: { ask, sub, notify: async (ch, t) => notes.push(t) } });
   assert.equal(asks, 7);
   assert.equal(scheduledPosts.length, 4);
-  assert.equal(notes.length, 1);
+  assert.equal(db.jobs.length, 1);
 });
 
 test('monthlyWork keeps the writing and waits when the sub-account is not set up', async () => {
@@ -150,9 +154,9 @@ test('photo intake saves photo links from the tech form', async () => {
   assert.deepEqual(rows[0].slice(2), ['https://storage.example.com/u/123.jpg', 'Sam', 'webs cleared']);
 });
 
-test('sub-account creation waits for setup without the agency token', async () => {
-  const db = { async query() { return { rows: [{ id: 1, company: 'X' }] }; } };
-  await assert.rejects(createSubaccount({ db, job: { client_id: 1 }, deps: { env: {} } }), NeedsSetup);
+test('sub-account creation waits until the agency app is installed', async () => {
+  const db = { async query(sql) { return { rows: /barrier.settings/.test(sql) ? [] : [{ id: 1, company: 'X' }] }; } };
+  await assert.rejects(createSubaccount({ db, job: { client_id: 1 } }), NeedsSetup);
 });
 
 test('dashboard and page preview render, and strip unsafe HTML', () => {
@@ -165,4 +169,41 @@ test('dashboard and page preview render, and strip unsafe HTML', () => {
   assert.match(html, /Sam/);
   assert.equal(sanitizeHtml('<p class="x">hi<script>alert(1)</script><a href="javascript:x">l</a><img src=x onerror=y></p>'), '<p>hil</p>');
   assert.doesNotMatch(renderWork({ kind: 'article', status: 'ready', body: { title: 't', html: '<p>ok</p><script>x</script>' } }, { company: 'X' }), /<script>x/);
+});
+
+test('sub-account creation saves the id and gives Grok the Google connect task once', async () => {
+  const calls = [];
+  const db = { async query(sql, p) { calls.push(sql); if (/from barrier.clients/.test(sql)) return { rows: [{ id: 1, company: 'X', registered_city: 'Mesa' }] };
+    if (/insert into barrier.grok_tasks/.test(sql)) return { rows: [{ id: 5 }] }; return { rows: [] }; } };
+  const out = await createSubaccount({ db, job: { client_id: 1 }, deps: { createLocation: async () => 'locNEW123456', notify: async () => {} } });
+  assert.equal(out.locationId, 'locNEW123456');
+  assert.ok(calls.some((s) => /set ghl_location_id/.test(s)));
+  assert.ok(calls.some((s) => /grok_tasks/.test(s)));
+});
+
+test('agency app: install refuses a single sub-account and refreshes an expiring token', async () => {
+  const agency = require('../code/shared/agency');
+  const store = {};
+  const db = { async query(sql, p) {
+    if (/insert into barrier.settings/.test(sql)) { store.v = p[1]; return { rows: [] }; }
+    if (/from barrier.settings/.test(sql)) return { rows: store.v ? [{ value_enc: store.v }] : [] };
+    return { rows: [] };
+  } };
+  const env = { GHL_CLIENT_ID: 'id', GHL_CLIENT_SECRET: 'sec' };
+  let n = 0;
+  const fetchImpl = async (url, o) => { n++; const b = new URLSearchParams(o.body);
+    return { ok: true, status: 200, json: async () => ({ access_token: `a${n}`, refresh_token: `r${n}`, expires_in: b.get('grant_type') === 'refresh_token' ? 86400 : 1, userType: b.get('code') === 'loc' ? 'Location' : 'Company', companyId: 'co1' }) }; };
+  await assert.rejects(agency.finishInstall(db, 'loc', { env, fetchImpl }), /Agency/);
+  await agency.finishInstall(db, 'ok', { env, fetchImpl });
+  const t = await agency.agencyToken(db, { env, fetchImpl });
+  assert.equal(t.access_token, 'a3');
+  assert.equal(t.companyId, 'co1');
+  assert.match(agency.startUrl(env), /chooselocation\?.*client_id=id/);
+});
+
+test('Grok website task fits the platform', () => {
+  const { websiteTask } = require('../code/shared/grokTasks');
+  assert.equal(websiteTask({ company: 'X', website_platform: 'WordPress' }).kind, 'website_wordpress');
+  assert.equal(websiteTask({ company: 'X', website_platform: 'Wix' }).kind, 'website_accept');
+  assert.equal(websiteTask({ company: 'X', website_platform: "Don't know", raw_fields: { 'Barrier - Web Person': 'Joe, joe@x.com' } }).kind, 'website_web_person');
 });

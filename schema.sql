@@ -213,3 +213,35 @@ do $$ declare t text; begin
   end loop;
 end $$;
 revoke all on all tables in schema barrier from anon, authenticated;
+
+-- Agency app tokens (encrypted) and Grok's click-only task list. Migration barrier_agency_and_tasks.
+create table if not exists barrier.settings (
+  id bigserial primary key,
+  key text not null unique,
+  value_enc text,
+  updated_at timestamptz not null default now()
+);
+create table if not exists barrier.grok_tasks (
+  id bigserial primary key,
+  client_id bigint references barrier.clients(id),
+  kind text not null,
+  title text not null,
+  instructions text not null,
+  data jsonb not null default '{}'::jsonb,
+  status text not null default 'open' check (status in ('open','done','cant')),
+  note text,
+  dedupe_key text unique,
+  created_at timestamptz not null default now(),
+  done_at timestamptz
+);
+create index if not exists grok_tasks_open on barrier.grok_tasks (created_at) where status = 'open';
+alter table barrier.clients add column if not exists website_access text;
+do $$ declare t text; begin
+  foreach t in array array['settings','grok_tasks'] loop
+    execute format('alter table barrier.%I enable row level security', t);
+    execute format('grant select, insert, update, delete on barrier.%I to barrier_bot', t);
+    execute format('grant usage, select on sequence barrier.%I_id_seq to barrier_bot', t);
+    execute format('drop policy if exists barrier_bot_all on barrier.%I', t);
+    execute format('create policy barrier_bot_all on barrier.%I for all to barrier_bot using (true) with check (true)', t);
+  end loop;
+end $$;

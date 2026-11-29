@@ -47,10 +47,8 @@ The one place for every rule. Newest decisions win; date each one.
   day 0 `monthly_work`, day 26 `monthly_snapshot`, day 27 `monthly_report`. Software sync every 2 hours for connected clients.
 - Monthly work: 4 Google posts (a week apart, 15:00 UTC, using unused tech photos), 2 local pages (growth services first,
   registered city first, never the same service and city twice) and 1 article (a homeowner question not used before).
-- Google posts go through the client's GHL Social Planner using that sub-account's Private Integration token.
-  Pages and articles publish to WordPress when a login (Application Password) is on file; otherwise they wait as previews
-  (`/work/<token>`) and #barrier-client-management gets the links once.
-- Anything the bot can't do without Kenny (no sub-account, token or Google connection) waits and re-checks daily;
+- Google posts go through the client's GHL Social Planner (agency app token). Pages and articles: see Hands-off operations.
+- Anything still missing (agency app, sub-account, Google connection) waits and re-checks daily;
   #barrier-onboarding hears about it once. Writing already paid for is kept.
 
 ## Monthly report (Nov 28)
@@ -70,3 +68,14 @@ The one place for every rule. Newest decisions win; date each one.
 ## Referrals (Nov 28)
 - C1 with "Barrier - Referred By" (Client ID or company): the bot finds the referrer and tells #barrier-client-management.
   Kenny applies the free month. Like refunds, the bot never moves money.
+
+## Hands-off operations (Nov 28)
+- Kenny does nothing per client. The bot does everything with an API. Grok does click-only jobs from its daily task page
+  (`/grok/<GROK_TASKS_SECRET>`, `code/shared/grokTasks.js`), never Kenny.
+- GHL access is a private Marketplace app installed on the agency: the bot makes sub-accounts from the "BARRIER Template"
+  snapshot and gets a token for any sub-account on demand. No Make.com, no per-client tokens.
+- Clients give access by inviting contact@digitalblitzpro.com (Google profile Manager, website admin). Grok accepts the invites.
+- Pages go straight to the site through an API where one exists (WordPress via Application Password, GitHub-hosted sites we build).
+  Every other platform (Wix, Squarespace, GHL sites, Shopify): Grok publishes from a monthly task with the text ready.
+- New sites we build: GitHub repo deployed on a static host, so the bot publishes pages itself and pages load fast.
+- Subject lines: S1/S2 nurture emails lowercase (read like a personal note); everything else capitalizes the first word only.

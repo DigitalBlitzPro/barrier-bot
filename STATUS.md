@@ -1,7 +1,7 @@
 # Status (updated 2026-11-28)
 
 ## Verified by running it
-- `npm test`: 44 tests pass, no network (fakes for DataForSEO, Anthropic, GHL, FieldRoutes, the database).
+- `npm test`: 47 tests pass, no network (fakes for DataForSEO, Anthropic, GHL, FieldRoutes, the database).
 - Live database: schema `barrier` in Supabase gsqhoctzennxffbbbxxr, RLS on. Migration `barrier_monthly_work` (snapshots,
   work_items, photos, review_events, new client columns) applied 2026-11-28.
 - Live service: https://barrier-bot-production.up.railway.app. A real S4 test webhook arrived and queued a scan (Nov 25).
@@ -14,11 +14,14 @@
 - Onboarding: `start_month1`, `access_check`, `create_subaccount` (needs agency env), routes `client/ghl-token`, `client/website-login`.
 - Reviews: `software_test`, `software_sync` (FieldRoutes, GorillaDesk), `review_done`, `review_do_not_ask`, `review_approval`, `photo_intake`, `referral`.
 - Setup-needed jobs wait daily and alert #barrier-onboarding once.
+- Hands-off (Nov 28): agency Marketplace app (install, refresh, sub-account tokens, create sub-account from the snapshot),
+  Grok task page with Done / Can't do (WordPress login entry, live page links), GitHub page publishing.
+  Needs the `barrier_agency_and_tasks` migration applied (waiting on Kenny's approval) before these routes work live.
 
 ## Not verified (assumptions to check on the first live run)
 - GHL Social Planner: accounts path and the Google platform value; posts need a userId (taken from the sub-account's users).
 - GorillaDesk field names (customer phone/email, tech) and auth header; FieldRoutes `dateCompleted` filter and `employee/search` as the key test.
-- GHL create-location with an agency token and snapshot id.
+- GHL Marketplace private app install at agency level, location tokens for every sub-account, create-location with a snapshot.
 - WordPress Application Password publishing.
 
 ## Waiting on Kenny

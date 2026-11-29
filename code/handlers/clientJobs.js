@@ -10,6 +10,10 @@ const { SubGhl } = require('../shared/subGhl');
 const { decrypt } = require('../shared/secrets');
 const { connectorFor } = require('../shared/software');
 const { parseGhlWebhook } = require('../shared/ghlPayload');
+const agency = require('../shared/agency');
+const { addTask, GBP_CONNECT, websiteTask } = require('../shared/grokTasks');
+
+const { siteRepo: siteRepoOf } = require('../shared/github');
 
 const digits = (p) => String(p || '').replace(/\D/g, '').slice(-10);
 
@@ -33,35 +37,27 @@ async function accessCheck({ db, job, deps = {} }) {
   if (!c.registered_city) problems.push('no registered city');
   if (!c.services_offered || !c.services_offered.length) problems.push('no services listed');
   if (problems.length) await (deps.notify || alert)('onboarding', `Access check for ${c.company}: ${problems.join('; ')}.`);
+  // Website access: the client invited contact@digitalblitzpro.com (onboarding form); Grok accepts and, for WordPress,
+  // makes the publishing login. Sites we host on GitHub need nothing.
+  if (c.website && !c.website_login_enc && !siteRepoOf(c)) {
+    const t = websiteTask(c);
+    await addTask(db, { clientId: c.id, ...t, dedupeKey: `${c.id}:${t.kind}` });
+  }
   return { ok: !problems.length, problems, siteScore: site.score ?? null };
 }
 
-// C3: make the client's GHL sub-account from the template snapshot. Needs the agency token (Railway variables).
-// If Kenny makes the sub-account by hand instead, submitting its id + token (client/ghl-token) finishes this job.
+// C3: make the client's GHL sub-account from the "BARRIER Template" snapshot through the agency app,
+// then give Grok the click-only part (accept the GBP manager invite, connect it in Social Planner).
 async function createSubaccount({ db, job, deps = {} }) {
   const c = await loadClient(db, job.client_id);
-  if (c.ghl_location_id) return { exists: c.ghl_location_id };
-  const env = deps.env || process.env;
-  if (!env.GHL_AGENCY_TOKEN || !env.GHL_COMPANY_ID || !env.GHL_SNAPSHOT_ID) {
-    throw new NeedsSetup(`make ${c.company}'s GHL sub-account from the Barrier template (or add GHL_AGENCY_TOKEN, GHL_COMPANY_ID and GHL_SNAPSHOT_ID in Railway so the bot can), then submit the sub-account id and token.`);
+  let locationId = c.ghl_location_id;
+  if (!locationId) {
+    locationId = await (deps.createLocation || agency.createLocation)(db, c, { fetchImpl: deps.fetchImpl });
+    if (!locationId) throw new Error('GHL made the sub-account but returned no id');
+    await db.query('update barrier.clients set ghl_location_id = $2, updated_at = now() where id = $1', [c.id, locationId]);
+    await (deps.notify || alert)('onboarding', `Sub-account made for ${c.company} (${locationId}). Grok has the task to connect their Google profile.`);
   }
-  const [first, ...rest] = String(c.owner_name || '').split(' ');
-  const res = await (deps.fetchImpl || fetch)('https://services.leadconnectorhq.com/locations/', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.GHL_AGENCY_TOKEN}`, Version: '2021-07-28', 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({
-      name: c.company, phone: c.phone || undefined, companyId: env.GHL_COMPANY_ID, address: c.street_address || undefined, city: c.city || undefined,
-      state: c.state || undefined, country: 'US', postalCode: c.postal_code || undefined, website: c.website || undefined,
-      prospectInfo: { firstName: first || c.company, lastName: rest.join(' ') || '-', email: c.email || undefined }, snapshotId: env.GHL_SNAPSHOT_ID,
-    }),
-    signal: AbortSignal.timeout(60000),
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`GHL create sub-account: HTTP ${res.status} ${text.slice(0, 200)}`);
-  const loc = JSON.parse(text);
-  const locationId = loc.id || loc.location?.id;
-  await db.query('update barrier.clients set ghl_location_id = $2, updated_at = now() where id = $1', [c.id, locationId]);
-  await (deps.notify || alert)('onboarding', `Sub-account made for ${c.company} (${locationId}). Next: in it, make a Private Integration token (Social Planner, Users, Contacts, Custom Fields), connect Google Business Profile in Social Planner, and submit the token through the sub-account token form.`);
+  await addTask(db, { clientId: c.id, kind: 'gbp_connect', title: `${c.company}: connect Google Business Profile`, instructions: GBP_CONNECT(c), dedupeKey: `${c.id}:gbp_connect` });
   return { locationId };
 }
 
@@ -97,7 +93,7 @@ async function softwareSync({ db, job, deps = {} }) {
   if (!conn) return { skipped: 'not connected' };
   const k = connectorFor(conn.software, JSON.parse(decrypt(conn.secret_enc)), deps.fetchImpl);
   if (!k.api) return { skipped: k.kind };
-  const sub = deps.sub || SubGhl.forClient(c, { fetchImpl: deps.fetchImpl });
+  const sub = deps.sub || await SubGhl.forClient(c, { fetchImpl: deps.fetchImpl, db });
   const since = new Date((deps.now || new Date()).getTime() - 2 * 86400000);
   const jobs = await k.api.finishedJobs(since);
   const seen = (await db.query(
