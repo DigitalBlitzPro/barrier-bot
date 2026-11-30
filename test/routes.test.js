@@ -6,7 +6,7 @@ const { handle, planFromTags, redact } = require('../code/routes');
 const { encrypt, decrypt } = require('../code/shared/secrets');
 
 // A fake database that records every query and answers inserts with an id.
-function fakeDb() {
+function fakeDb({ paying = true } = {}) {
   const calls = [];
   let id = 0;
   return {
@@ -15,6 +15,7 @@ function fakeDb() {
       calls.push({ sql, params });
       const n = (sql.match(/\$\d+/g) || []).reduce((m, s) => Math.max(m, Number(s.slice(1))), 0);
       assert.equal(params.length, n, `parameter count for: ${sql.slice(0, 60)}`);
+      if (/select 1 from barrier.clients/.test(sql)) return { rows: paying ? [{ '?column?': 1 }] : [] };
       return { rows: /returning/i.test(sql) ? [{ id: ++id, status: 'x' }] : [] };
     },
   };
@@ -37,6 +38,22 @@ test('client/update queues sub-account creation, the access check and the city c
   await handle(db, 'client/update', { contact_id: 'c1', 'Barrier - EIN': '123456789' });
   const types = db.calls.filter((c) => /barrier.jobs/.test(c.sql)).map((c) => c.params[0]);
   assert.deepEqual(types, ['create_subaccount', 'access_check', 'city_conflict_check']);
+});
+
+test('an onboarding form or kickoff from someone who never bought starts nothing', async () => {
+  const sent = [];
+  const alertMod = require('../code/shared/alert');
+  const orig = alertMod.alert;
+  alertMod.alert = async (ch, t) => sent.push([ch, t]);
+  try {
+    for (const path of ['client/update', 'client/activate']) {
+      const db = fakeDb({ paying: false });
+      await handle(db, path, { contact_id: 'c9', full_name: 'Test Person' });
+      assert.equal(db.calls.filter((c) => /barrier.jobs|insert into barrier.clients/.test(c.sql)).length, 0, path);
+    }
+  } finally { alertMod.alert = orig; }
+  assert.equal(sent.length, 2);
+  assert.match(sent[0][1], /no purchase on file/);
 });
 
 test('client/software never stores a key in plain text', async () => {

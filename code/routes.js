@@ -30,6 +30,19 @@ async function upsertClient(db, contactId, fields, raw) {
   return r.rows[0];
 }
 
+// Paying = C1 (purchase) reached the bot for this contact: it has a plan, or a status past purchase.
+async function isPaying(db, contactId) {
+  const r = await db.query(`select 1 from barrier.clients where ghl_contact_id = $1
+    and (plan is not null or status in ('purchased','onboarded','active','paused'))`, [contactId]);
+  return r.rows.length > 0;
+}
+
+async function notPaying(what, parsed, notify = require('./shared/alert').alert) {
+  const who = [parsed.raw.full_name || parsed.raw.first_name, parsed.raw.company_name].filter(Boolean).join(' / ') || parsed.contactId;
+  await notify('onboarding', `Ignored a Barrier ${what} from ${who}: no purchase on file, so no sub-account or work was started.`);
+  return { ignored: 'no purchase on file' };
+}
+
 // The territory is "Barrier - Registered City" (from the scan form). A client who bought without a scan only has the
 // address city: copy it over, here and in GHL, so city alerts and the city-conflict check never see a blank.
 async function fillRegisteredCity(db, clientId, { ghl } = {}) {
@@ -75,6 +88,8 @@ const ROUTES = {
   },
   // C3: onboarding form in. Now there is an EIN, so the client's GHL sub-account can be made.
   'client/update': async ({ db, parsed, eventId }) => {
+    // Only a paying client gets a sub-account. A form from anyone else (a test, a shared link) is logged and flagged.
+    if (!(await isPaying(db, parsed.contactId))) return notPaying('onboarding form', parsed);
     const c = await upsertClient(db, parsed.contactId, { ...parsed.fields, status: 'onboarded' }, parsed.raw);
     await enqueue(db, { type: 'create_subaccount', clientId: c.id, eventId, dedupeKey: parsed.contactId });
     await enqueue(db, { type: 'access_check', clientId: c.id, eventId, dedupeKey: parsed.contactId });
@@ -83,6 +98,7 @@ const ROUTES = {
   },
   // C5b: kickoff call done. Month 1 starts.
   'client/activate': async ({ db, parsed, eventId }) => {
+    if (!(await isPaying(db, parsed.contactId))) return notPaying('kickoff marked done', parsed);
     const c = await upsertClient(db, parsed.contactId, { status: 'active' }, parsed.raw);
     await db.query('update barrier.clients set activated_at = coalesce(activated_at, now()) where id = $1', [c.id]);
     await enqueue(db, { type: 'start_month1', clientId: c.id, eventId, dedupeKey: parsed.contactId });
@@ -197,4 +213,4 @@ async function handle(db, path, body) {
   return { status: 200, body: { ok: true, eventId, ...result } };
 }
 
-module.exports = { fillRegisteredCity, handle, ROUTES, upsertClient, planFromTags, redact };
+module.exports = { fillRegisteredCity, isPaying, handle, ROUTES, upsertClient, planFromTags, redact };
