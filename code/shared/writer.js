@@ -58,7 +58,7 @@ function parseJson(text) {
 async function writeGbpPost(c, { topic, photoNote, season }, deps = {}) {
   const f = facts(c);
   const r = await (deps.ask || ask)({
-    model: 'claude-haiku-5-5', maxTokens: 900,
+    model: 'claude-haiku-5-5', maxTokens: 3000,
     system: `You write Google Business Profile posts for a local pest control company. 80 to 180 words. End with a simple call to action that uses the phone number if given. ${RULES}`,
     prompt: `Company facts (JSON): ${JSON.stringify(f)}\nTopic: ${topic}\nSeason: ${season}\n${photoNote ? `The post goes with a job photo the tech described as: "${photoNote}". Refer to it naturally.` : 'No photo this time.'}\nWrite only the post text.`,
   });
@@ -71,7 +71,7 @@ async function writePage(c, { kind, service, city, question }, deps = {}) {
     ? `a helpful blog article (700-1000 words) answering the homeowner question: "${question}". Mention ${f.company} and its area naturally, near the end.`
     : `a local landing page (600-900 words) titled like "${service} in ${city}${f.state ? `, ${f.state}` : ''}" for ${f.company}. Cover: what the problem looks like in ${city}, how the company handles it (only services given), what to expect, a short FAQ (3 questions) specific to ${city}, and a call to action with the phone number if given.`;
   const r = await (deps.ask || ask)({
-    model: 'claude-sonnet-5-5', maxTokens: 6000,
+    model: 'claude-sonnet-5-5', maxTokens: 12000,
     system: `You write website content for a local pest control company. ${RULES}\nReturn JSON only: {"title": "...", "slug": "lowercase-hyphens", "metaDescription": "under 155 characters", "h1": "...", "html": "body HTML using <h2>, <p>, <ul>, <li>, <strong> only"}`,
     prompt: `Company facts (JSON): ${JSON.stringify(f)}\nWrite ${what}`,
   });

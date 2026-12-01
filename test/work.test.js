@@ -249,3 +249,14 @@ test('link codes are letters and digits only, so linkifiers never cut them off',
   const { linkToken } = require('../code/shared/linkToken');
   for (let i = 0; i < 200; i++) assert.match(linkToken(), /^[A-Za-z0-9]{18}$/);
 });
+
+test('an answer cut off by the token limit is retried once with more room', async () => {
+  process.env.ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY || 'test';
+  const { ask } = require('../code/shared/claude');
+  const limits = [];
+  const fetchImpl = async (u, o) => { const b = JSON.parse(o.body); limits.push(b.max_tokens);
+    return { ok: true, json: async () => (limits.length === 1 ? { content: [{ type: 'thinking', thinking: '...' }], stop_reason: 'max_tokens' } : { content: [{ type: 'text', text: 'ok' }], usage: {} }) }; };
+  const r = await ask({ prompt: 'x', maxTokens: 500, fetchImpl });
+  assert.equal(r.text, 'ok');
+  assert.deepEqual(limits, [500, 2000]);
+});

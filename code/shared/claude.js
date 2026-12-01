@@ -1,13 +1,22 @@
 // One short Anthropic call (no tools). Used for small writing jobs like the scan verdict.
 const PRICES = { 'claude-haiku-5-5': { input: 0.1, output: 0.5 }, 'claude-sonnet-5-5': { input: 2, output: 10 } };
 
-async function ask({ model = 'claude-haiku-5-5', system, prompt, maxTokens = 400, fetchImpl = fetch }) {
+// Newer models may think before answering, and that thinking counts against max_tokens. If an answer comes back
+// empty because the limit ran out, try once more with four times the room.
+async function ask(opts) {
+  try { return await askOnce(opts); } catch (e) {
+    if (!/empty answer \(stop_reason max_tokens\)/.test(e.message)) throw e;
+    return askOnce({ ...opts, maxTokens: Math.min((opts.maxTokens || 400) * 4, 32000) });
+  }
+}
+
+async function askOnce({ model = 'claude-haiku-5-5', system, prompt, maxTokens = 400, fetchImpl = fetch }) {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is not set');
   const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: prompt }] }),
-    signal: AbortSignal.timeout(60000),
+    signal: AbortSignal.timeout(maxTokens > 4000 ? 240000 : 90000),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`Anthropic: HTTP ${res.status} ${json.error?.message || ''}`.trim());
