@@ -260,3 +260,25 @@ test('an answer cut off by the token limit is retried once with more room', asyn
   assert.equal(r.text, 'ok');
   assert.deepEqual(limits, [500, 2000]);
 });
+
+test('writer: made-up claims trigger one rewrite, then any left are cut; similar services make one page', async () => {
+  const { writeGbpPost, unsupportedClaims, pickPages } = require('../code/shared/writer');
+  const c = { company: 'Pest Pros', city: 'Grand Rapids', services_offered: ['General Pest Control'], approved_safety_wording: 'family and pet safe. Veteran owned.' };
+  assert.deepEqual(unsupportedClaims('Serving Grand Rapids since 2003. Over 500 families helped. Veteran owned.', { a: 'Veteran owned' }), ['since 2003', '500 families']);
+  const answers = ['We have served Grand Rapids since 2003. Call us.', 'Proud since 2003. Mice hate us. Call us.'];
+  const prompts = [];
+  const r = await writeGbpPost(c, { topic: 't', season: 'winter', avoid: ['Winter is here, and so are the mice.'] }, { ask: async ({ prompt }) => { prompts.push(prompt); return { text: answers[prompts.length - 1], usd: 0 }; } });
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[0], /Use different jokes/);
+  assert.match(prompts[1], /since 2003/);
+  assert.equal(r.text, 'Mice hate us. Call us.');
+  const pages = pickPages({ company: 'X', city: 'Grand Rapids', growth_services: ['General Pest Control (recurring plan)'], services_offered: ['General Pest Control', 'Rodent Control'] });
+  assert.deepEqual(pages.map((p) => p.service), ['General Pest Control', 'Rodent Control']);
+});
+
+test('a cut-off answer is never used even if some text came back', async () => {
+  const { ask } = require('../code/shared/claude');
+  let n = 0;
+  const fetchImpl = async () => { n++; return { ok: true, json: async () => (n === 1 ? { content: [{ type: 'text', text: 'Our service' }], stop_reason: 'max_tokens' } : { content: [{ type: 'text', text: 'Full post.' }], stop_reason: 'end_turn', usage: {} }) }; };
+  assert.equal((await ask({ prompt: 'x', fetchImpl })).text, 'Full post.');
+});

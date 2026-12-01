@@ -55,14 +55,55 @@ function parseJson(text) {
   return JSON.parse(m[0]);
 }
 
-async function writeGbpPost(c, { topic, photoNote, season }, deps = {}) {
+// Claims a writer must never make up. Each pattern is allowed only if the client's own facts contain the same thing.
+const CLAIMS = [
+  /\b(?:since|established|est\.?|founded in)\s+(?:19|20)\d\d\b/gi,
+  /\b\d+\+?\s+years?\b/gi,
+  /\$\s?\d[\d,.]*/g,
+  /\b\d+(?:\.\d+)?\s?%(?!\s*safe)/g, // "100% safe" is handled by safeWording
+  /\b\d[\d,]*\+?\s+(?:reviews|customers|homes|families|clients|five-star)\b/gi,
+  /\b(?:award[- ]winning|A\+ rated|BBB|licensed|certified|bonded|insured|#1|number one|best in)\b/gi,
+];
+function unsupportedClaims(text, f) {
+  const known = JSON.stringify(f).toLowerCase();
+  const out = [];
+  for (const re of CLAIMS) for (const m of String(text).matchAll(re)) {
+    const claim = m[0].trim();
+    const core = claim.toLowerCase().replace(/^(since|established|est\.?|founded in)\s+/, '');
+    if (!known.includes(core)) out.push(claim);
+  }
+  return [...new Set(out)];
+}
+// Last resort: drop sentences that still carry a made-up claim.
+function dropClaims(text, claims) {
+  if (!claims.length) return text;
+  return String(text).split(/(?<=[.!?])\s+/).filter((sent) => !claims.some((c) => sent.includes(c))).join(' ').replace(/\n\s*\n\s*\n/g, '\n\n');
+}
+
+// Writes once, checks for made-up claims, rewrites once if needed, and drops any sentence still carrying one.
+async function writeChecked(f, call, getText, setText) {
+  let r = await call('');
+  let usd = r.usd;
+  let bad = unsupportedClaims(getText(r), f);
+  if (bad.length) {
+    r = await call(`\nYour last draft made claims that are not in the company facts: ${bad.join('; ')}. Do not say these or anything like them.`);
+    usd += r.usd;
+    bad = unsupportedClaims(getText(r), f);
+    if (bad.length && setText) setText(r, dropClaims(getText(r), bad));
+  }
+  return { r, usd };
+}
+
+async function writeGbpPost(c, { topic, photoNote, season, avoid = [] }, deps = {}) {
   const f = facts(c);
-  const r = await (deps.ask || ask)({
+  const avoidNote = avoid.length ? `\nOther posts this month already used these openings and jokes. Use different jokes, images and wording:\n${avoid.map((t) => `- ${String(t).slice(0, 160)}`).join('\n')}` : '';
+  const call = (extra) => (deps.ask || ask)({
     model: 'claude-haiku-5-5', maxTokens: 3000,
     system: `You write Google Business Profile posts for a local pest control company. 80 to 180 words. End with a simple call to action that uses the phone number if given. ${RULES}`,
-    prompt: `Company facts (JSON): ${JSON.stringify(f)}\nTopic: ${topic}\nSeason: ${season}\n${photoNote ? `The post goes with a job photo the tech described as: "${photoNote}". Refer to it naturally.` : 'No photo this time.'}\nWrite only the post text.`,
+    prompt: `Company facts (JSON): ${JSON.stringify(f)}\nTopic: ${topic}\nSeason: ${season}\n${photoNote ? `The post goes with a job photo the tech described as: "${photoNote}". Refer to it naturally.` : 'No photo this time.'}${avoidNote}${extra}\nWrite only the post text.`,
   });
-  return { text: safeWording(r.text.trim(), f.approvedSafetyWording), usd: r.usd };
+  const { r, usd } = await writeChecked(f, call, (x) => x.text, (x, t) => { x.text = t; });
+  return { text: safeWording(r.text.trim(), f.approvedSafetyWording), usd };
 }
 
 async function writePage(c, { kind, service, city, question }, deps = {}) {
@@ -70,27 +111,35 @@ async function writePage(c, { kind, service, city, question }, deps = {}) {
   const what = kind === 'article'
     ? `a helpful blog article (700-1000 words) answering the homeowner question: "${question}". Mention ${f.company} and its area naturally, near the end.`
     : `a local landing page (600-900 words) titled like "${service} in ${city}${f.state ? `, ${f.state}` : ''}" for ${f.company}. Cover: what the problem looks like in ${city}, how the company handles it (only services given), what to expect, a short FAQ (3 questions) specific to ${city}, and a call to action with the phone number if given.`;
-  const r = await (deps.ask || ask)({
+  const call = (extra) => (deps.ask || ask)({
     model: 'claude-sonnet-5-5', maxTokens: 12000,
     system: `You write website content for a local pest control company. ${RULES}\nReturn JSON only: {"title": "...", "slug": "lowercase-hyphens", "metaDescription": "under 155 characters", "h1": "...", "html": "body HTML using <h2>, <p>, <ul>, <li>, <strong> only"}`,
-    prompt: `Company facts (JSON): ${JSON.stringify(f)}\nWrite ${what}`,
+    prompt: `Company facts (JSON): ${JSON.stringify(f)}\nWrite ${what}${extra}`,
   });
+  // Pages come back as JSON, so leftover claims are dropped after parsing, not from the raw answer.
+  const { r, usd } = await writeChecked(f, call, (x) => { try { const j = parseJson(x.text); return `${j.title} ${j.metaDescription} ${j.html}`; } catch { return x.text; } }, null);
   const page = parseJson(r.text);
+  const bad = unsupportedClaims(page.html + ' ' + page.metaDescription + ' ' + page.title, f);
+  if (bad.length) { page.html = dropClaims(page.html, bad); page.metaDescription = dropClaims(page.metaDescription, bad); }
   for (const k of ['title', 'metaDescription', 'h1', 'html']) page[k] = safeWording(String(page[k] || ''), f.approvedSafetyWording);
   page.html = sanitizeHtml(page.html);
   page.slug = String(page.slug || page.title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
   if (!page.title || page.html.length < 500) throw new Error('writer: page came back too short');
-  return { page, usd: r.usd };
+  return { page, usd };
 }
 
 // Picks this month's two local pages: growth services first, then the rest; registered city first, then service cities.
 // Skips any (service, city) already written.
 function pickPages(c, done = [], n = 2) {
   const f = facts(c);
-  const services = [...new Set([...f.growthServices, ...f.services].filter((s) => !/^(other|lawn)$/i.test(s)))];
+  // "General Pest Control (recurring plan)" and "General Pest Control" are one page, not two.
+  const base = (s) => String(s).replace(/\(.*?\)/g, '').replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase();
+  const seenBase = new Set();
+  const services = [...f.growthServices, ...f.services].filter((s) => !/^(other|lawn)$/i.test(s))
+    .map((s) => String(s).replace(/\s*\(.*?\)\s*/g, ' ').trim()).filter((s) => { const b = base(s); if (!b || seenBase.has(b)) return false; seenBase.add(b); return true; });
   if (!services.length) services.push('Pest Control');
   const cities = [...new Set([f.city, ...f.serviceCities].filter(Boolean))];
-  const seen = new Set(done.map((d) => `${d.service}|${d.city}`.toLowerCase()));
+  const seen = new Set(done.map((d) => `${String(d.service).replace(/\s*\(.*?\)\s*/g, ' ').trim()}|${d.city}`.toLowerCase()));
   const out = [];
   for (const city of cities) for (const service of services) {
     if (out.length >= n) return out;
@@ -131,4 +180,4 @@ const POST_TOPICS = {
   fall: ['mice moving indoors', 'spiders and fall invaders', 'sealing entry points before winter', 'stink bugs and boxelder bugs'],
 };
 
-module.exports = { sanitizeHtml, safeWording, writeGbpPost, writePage, pickPages, pickQuestion, seasonOf, POST_TOPICS, facts, ARTICLE_QUESTIONS };
+module.exports = { unsupportedClaims, dropClaims, sanitizeHtml, safeWording, writeGbpPost, writePage, pickPages, pickQuestion, seasonOf, POST_TOPICS, facts, ARTICLE_QUESTIONS };

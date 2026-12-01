@@ -56,7 +56,8 @@ async function monthlyWork({ db, job, deps = {} }) {
   const photos = (await db.query('select id, url, note from barrier.photos where client_id = $1 and used_in is null order by received_at desc limit $2', [c.id, POSTS])).rows;
   for (let i = have('gbp_post').length; i < POSTS; i++) {
     const photo = photos[i] || null;
-    const r = await writer.writeGbpPost(c, { topic: topics[i % topics.length], photoNote: photo && (photo.note || 'a job photo'), season }, ask);
+    const avoid = items.filter((w) => w.kind === 'gbp_post').map((w) => w.body && w.body.text).filter(Boolean);
+    const r = await writer.writeGbpPost(c, { topic: topics[i % topics.length], photoNote: photo && (photo.note || 'a job photo'), season, avoid }, ask);
     usd += r.usd;
     const row = (await db.query(
       `insert into barrier.work_items (client_id, cycle, kind, status, title, body) values ($1, $2, 'gbp_post', 'draft', $3, $4) returning *`,
