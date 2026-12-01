@@ -269,7 +269,7 @@ test('writer: made-up claims trigger one rewrite, then any left are cut; similar
   const prompts = [];
   const r = await writeGbpPost(c, { topic: 't', season: 'winter', avoid: ['Winter is here, and so are the mice.'] }, { ask: async ({ prompt }) => { prompts.push(prompt); return { text: answers[prompts.length - 1], usd: 0 }; } });
   assert.equal(prompts.length, 2);
-  assert.match(prompts[0], /Use different jokes/);
+  assert.match(prompts[0], /Do not reuse any of their jokes/);
   assert.match(prompts[1], /since 2003/);
   assert.equal(r.text, 'Mice hate us. Call us.');
   const pages = pickPages({ company: 'X', city: 'Grand Rapids', growth_services: ['General Pest Control (recurring plan)'], services_offered: ['General Pest Control', 'Rodent Control'] });
