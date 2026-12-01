@@ -100,3 +100,14 @@ test('worker: a job waiting on setup re-checks daily, keeps its tries, and alert
   await runOne(db, { list, notify });
   assert.equal(notes.length, 1);
 });
+
+test('jobs cut off by a restart go back in line, or fail if out of tries', async () => {
+  const { recoverStuck } = require('../code/shared/queue');
+  const seen = [];
+  const db = { async query(sql, p) { seen.push([sql, p]); return { rows: [{ id: 18, type: 'monthly_snapshot', status: 'pending' }] }; } };
+  const rows = await recoverStuck(db, 2);
+  assert.equal(rows[0].status, 'pending');
+  assert.match(seen[0][0], /status = 'running' and started_at < now\(\)/);
+  assert.match(seen[0][0], /when attempts >= max_attempts then 'failed'/);
+  assert.deepEqual(seen[0][1], [2]);
+});

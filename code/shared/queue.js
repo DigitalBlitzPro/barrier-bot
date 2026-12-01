@@ -21,6 +21,17 @@ async function claim(db) {
   return r.rows[0] || null;
 }
 
+// A job left "running" by a restart (a deploy mid-job) is put back in line, or marked failed if it has used its tries.
+async function recoverStuck(db, olderThanMinutes = 30) {
+  const r = await db.query(
+    `update barrier.jobs set
+       status = case when attempts >= max_attempts then 'failed' else 'pending' end,
+       run_after = now(), error = 'cut off by a restart; ' || coalesce(error, '')
+     where status = 'running' and started_at < now() - make_interval(mins => $1::int)
+     returning id, type, status`, [olderThanMinutes]);
+  return r.rows;
+}
+
 async function finish(db, id, result) {
   await db.query(`update barrier.jobs set status = 'done', result = $2, error = null, finished_at = now() where id = $1`, [id, result || null]);
 }
@@ -50,4 +61,4 @@ async function enqueueOnce(db, { type, clientId = null, dedupeKey, runAfter = nu
 // The worker alerts once and checks again the next day, without using up the job's tries.
 class NeedsSetup extends Error {}
 
-module.exports = { enqueue, enqueueOnce, claim, finish, fail, NeedsSetup };
+module.exports = { recoverStuck, enqueue, enqueueOnce, claim, finish, fail, NeedsSetup };

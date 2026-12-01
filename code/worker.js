@@ -76,6 +76,14 @@ function startWorker({ everyMs = 15000 } = {}) {
     finally { busy = false; }
   };
   setInterval(tick, everyMs);
+  // After a restart, nothing from the old container is still running: put its jobs back in line (2 minutes covers
+  // a deploy's overlap). After that, anything stuck over 30 minutes is recovered every 10 minutes.
+  const { recoverStuck } = require('./shared/queue');
+  const recover = (mins) => withDb((db) => recoverStuck(db, mins))
+    .then((rows) => rows.length && console.log('[worker] recovered stuck jobs', JSON.stringify(rows)))
+    .catch((e) => console.error('[worker] recover', e.message));
+  setTimeout(() => recover(2), 20000);
+  setInterval(() => recover(30), 600000);
   tick();
 }
 
