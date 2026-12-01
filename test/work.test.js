@@ -14,7 +14,7 @@ test('report: compares with last month, finds milestones and risks only from the
   const work = [{ kind: 'gbp_post', status: 'scheduled' }, { kind: 'gbp_post', status: 'draft' }, { kind: 'local_page', status: 'published' }, { kind: 'article', status: 'ready' }];
   const r = buildReport({ cur: { grid_pct: 55, reviews: 48, rating: 4.8, ai_hits: 2, ai_asked: 10 }, prev: { grid_pct: 40, reviews: 41, ai_hits: 0 }, work, now: new Date('2026-12-26T00:00:00Z') });
   assert.equal(r.month, 'December 2026');
-  assert.deepEqual([r.grid, r.prevGrid, r.newReviews, r.posts, r.pages], [55, 40, 7, 1, 2]);
+  assert.deepEqual([r.grid, r.prevGrid, r.newReviews, r.posts, r.pages], [55, 40, 7, 1, 1]); // 'ready' pages aren't live yet
   assert.equal(r.milestone, 'top 3 on Google Maps in 50%+ of the area');
   assert.deepEqual(r.risks, []);
   const bad = buildReport({ cur: { grid_pct: 20, reviews: 41, rating: 3.9, ai_hits: 0 }, prev: { grid_pct: 40, reviews: 41, rating: 4.2, ai_hits: 0 }, work: [] });
@@ -33,13 +33,14 @@ test('monthlyReport writes the GHL fields and tags, and waits if the snapshot is
     return { rows: [] };
   } });
   const sent = {};
-  const ghl = { async setFieldsByName(id, f) { sent.fields = f; }, async addTags(id, t) { sent.tags = t; } };
+  const ghl = { async setFieldsByName(id, f) { sent.fields = { ...(sent.fields || {}), ...f }; }, async addTags(id, t) { sent.tags = t; } };
   const out = await monthlyReport({ db: mk([cur, base]), job: { client_id: 4, dedupe_key: '4:report:1' }, deps: { ghl, notify: async () => {} } });
   assert.equal(out.newReviews, 2);
   assert.equal(sent.fields['Barrier - Grid Pct'], '30');
   assert.equal(sent.fields['Barrier - Milestone City'], 'Mesa');
   assert.deepEqual(sent.tags, ['barrier-report-ready', 'barrier-milestone']);
   assert.match(sent.fields['Barrier - Dashboard Link'], /\/dash\/tok1234567890$/);
+  assert.equal(sent.fields['Barrier - AI Asked'], '10');
   await assert.rejects(monthlyReport({ db: mk([base]), job: { client_id: 4, dedupe_key: '4:report:1' }, deps: { ghl } }), /no snapshot yet/);
 });
 
@@ -281,4 +282,13 @@ test('a cut-off answer is never used even if some text came back', async () => {
   let n = 0;
   const fetchImpl = async () => { n++; return { ok: true, json: async () => (n === 1 ? { content: [{ type: 'text', text: 'Our service' }], stop_reason: 'max_tokens' } : { content: [{ type: 'text', text: 'Full post.' }], stop_reason: 'end_turn', usage: {} }) }; };
   assert.equal((await ask({ prompt: 'x', fetchImpl })).text, 'Full post.');
+});
+
+test('AI answers that failed are asked again before the month is counted', async () => {
+  const { askAll } = require('../code/shared/aiCheck');
+  let calls = 0;
+  const dfs = { async post(path) { calls++; if (/gemini/.test(path) && calls <= 8) throw new Error('bad request'); return { items: [{ items: [{ type: 'message', sections: [{ text: 'Try Bug Busters.' }] }] }] }; } };
+  const out = await askAll({ dfs, questions: ['q1', 'q2'], brand: { domain: 'bugbusters.com', nameMatchers: ['Bug Busters'] }, retryWaitMs: 0, concurrency: 1 });
+  assert.equal(out.length, 8);
+  assert.equal(out.filter((x) => x.error).length, 0);
 });

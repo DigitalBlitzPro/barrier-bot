@@ -21,7 +21,7 @@ function buildReport({ cur, prev, work, now = new Date() }) {
   const prevAi = n(prev?.ai_hits) ?? 0;
   const count = (kinds, statuses) => work.filter((w) => kinds.includes(w.kind) && statuses.includes(w.status)).length;
   const posts = count(['gbp_post'], ['scheduled', 'published']);
-  const pages = count(['local_page', 'article'], ['published', 'ready']);
+  const pages = count(['local_page', 'article'], ['published']); // only pages that are live
 
   // Milestones, best first. Only things the numbers prove.
   let milestone = null;
@@ -73,6 +73,8 @@ async function monthlyReport({ db, job, deps = {} }) {
     fields['Barrier - Milestone Keyword'] = r.milestone;
   }
   await ghl.setFieldsByName(c.ghl_contact_id, fields);
+  // "of 40" in the report text: written separately so a missing field never blocks the report.
+  try { await ghl.setFieldsByName(c.ghl_contact_id, { 'Barrier - AI Asked': String(r.aiAsked) }); } catch (e) { console.error('[report] AI Asked', e.message); }
   const tags = ['barrier-report-ready'];
   if (r.milestone) tags.push('barrier-milestone');
   if (r.risks.length) tags.push('barrier-at-risk');

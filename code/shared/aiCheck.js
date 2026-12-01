@@ -42,9 +42,9 @@ function simpleName(name) {
   return String(name || '').split(/\s[-|–]\s|,/)[0].replace(/\b(llc|inc|co)\.?$/i, '').trim();
 }
 
-async function askAll({ dfs, questions, brand, competitorNames = [], concurrency = 4, log = () => {} }) {
-  const jobs = [];
-  for (const q of questions) for (const [engine, e] of Object.entries(ENGINES)) jobs.push({ engine, model: e.model, question: q });
+async function askAll({ dfs, questions, brand, competitorNames = [], concurrency = 4, log = () => {}, retryWaitMs = 60000, _jobs, _noRetry }) {
+  const jobs = _jobs || [];
+  if (!_jobs) for (const q of questions) for (const [engine, e] of Object.entries(ENGINES)) jobs.push({ engine, model: e.model, question: q });
   const out = new Array(jobs.length);
   let next = 0;
   const worker = async () => {
@@ -70,6 +70,14 @@ async function askAll({ dfs, questions, brand, competitorNames = [], concurrency
     }
   };
   await Promise.all(Array.from({ length: concurrency }, worker));
+  // An assistant that was down for a moment can fail every question at once. Ask the failed ones again, twice,
+  // a minute apart, so the month's "of 40" means the same 40 answers as last month.
+  for (let round = 0; !_noRetry && round < 2 && out.some((x) => x && x.error); round++) {
+    await new Promise((r) => setTimeout(r, retryWaitMs));
+    const failed = out.map((x, i) => (x && x.error ? i : -1)).filter((i) => i >= 0);
+    const again = await askAll({ dfs, questions: [], brand, competitorNames, concurrency, log, _jobs: failed.map((i) => jobs[i]), retryWaitMs: 0, _noRetry: true });
+    failed.forEach((i, k) => { if (!again[k].error) out[i] = again[k]; });
+  }
   return out;
 }
 
