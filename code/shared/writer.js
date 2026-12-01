@@ -96,7 +96,7 @@ async function writeChecked(f, call, getText, setText) {
 
 async function writeGbpPost(c, { topic, photoNote, season, avoid = [] }, deps = {}) {
   const f = facts(c);
-  const avoidNote = avoid.length ? `\nOther posts this month already used these openings and jokes. Use different jokes, images and wording:\n${avoid.map((t) => `- ${String(t).slice(0, 160)}`).join('\n')}` : '';
+  const avoidNote = avoid.length ? `\nThese posts already went out this month. Do not reuse any of their jokes, metaphors, nicknames for pests (like "villains" or "uninvited guests"), images (like "five-star hotel") or openings. Find a fresh angle:\n${avoid.map((t) => `---\n${String(t).slice(0, 900)}`).join('\n')}` : '';
   const call = (extra) => (deps.ask || ask)({
     model: 'claude-haiku-5-5', maxTokens: 3000,
     system: `You write Google Business Profile posts for a local pest control company. 80 to 180 words. End with a simple call to action that uses the phone number if given. ${RULES}`,
@@ -174,7 +174,7 @@ function seasonOf(date = new Date()) {
 }
 
 const POST_TOPICS = {
-  winter: ['rodents looking for warm spots', 'keeping pests out while the house is closed up', 'pre-spring prevention', 'why winter service still matters'],
+  winter: ['rodents looking for warm spots', 'keeping pests out while the house is closed up', 'bugs that hitch a ride in on firewood and holiday decorations', 'why winter service still matters'],
   spring: ['ants waking up', 'termite swarm season', 'spring perimeter treatment', 'wasps building nests'],
   summer: ['mosquitoes in the yard', 'summer ant invasions', 'stinging insects at cookouts', 'keeping bugs out of the kitchen'],
   fall: ['mice moving indoors', 'spiders and fall invaders', 'sealing entry points before winter', 'stink bugs and boxelder bugs'],
