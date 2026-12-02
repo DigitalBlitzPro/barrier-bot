@@ -46,7 +46,7 @@ test('writer swaps absolute safety claims unless the client approved wording', (
 
 test('writer picks growth services first, skips pages already written, rotates articles', () => {
   const c = { company: 'X', city: 'Mesa', services_offered: ['Ants', 'Termites', 'Other'], growth_services: ['Scorpions'], service_cities: ['Gilbert'] };
-  assert.deepEqual(pickPages(c), [{ service: 'Scorpions', city: 'Mesa' }, { service: 'Ants', city: 'Mesa' }]);
+  assert.deepEqual(pickPages(c), [{ service: 'Scorpions', city: 'Mesa' }, { service: 'Scorpions', city: 'Gilbert' }]); // main service in every city first
   assert.deepEqual(pickPages(c, [{ service: 'Scorpions', city: 'Mesa' }, { service: 'Ants', city: 'Mesa' }, { service: 'Termites', city: 'Mesa' }]),
     [{ service: 'Scorpions', city: 'Gilbert' }, { service: 'Ants', city: 'Gilbert' }]);
   const q1 = pickQuestion([]);

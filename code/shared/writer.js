@@ -140,11 +140,21 @@ function pickPages(c, done = [], n = 2) {
   if (!services.length) services.push('Pest Control');
   const cities = [...new Set([f.city, ...f.serviceCities].filter(Boolean))];
   const seen = new Set(done.map((d) => `${String(d.service).replace(/\s*\(.*?\)\s*/g, ' ').trim()}|${d.city}`.toLowerCase()));
+  // Order (DECISIONS.md, Pages): main services in the home city, then main services in each other service city,
+  // then the other services in the home city, then everywhere else. Main = growth services, or the first two listed.
+  const growth = new Set(f.growthServices.map(base));
+  const main = services.filter((s) => growth.has(base(s)));
+  if (!main.length) main.push(...services.slice(0, 2));
+  const rest = services.filter((s) => !main.includes(s));
+  const [home, ...others] = cities;
+  const order = [];
+  const add = (svcs, cs) => { for (const city of cs) for (const service of svcs) order.push({ service, city }); };
+  add(main, [home]); add(main, others); add(rest, [home]); add(rest, others);
   const out = [];
-  for (const city of cities) for (const service of services) {
-    if (out.length >= n) return out;
-    const key = `${service}|${city}`.toLowerCase();
-    if (!seen.has(key)) { out.push({ service, city }); seen.add(key); }
+  for (const p of order) {
+    if (out.length >= n) break;
+    const key = `${p.service}|${p.city}`.toLowerCase();
+    if (!seen.has(key)) { out.push(p); seen.add(key); }
   }
   return out;
 }

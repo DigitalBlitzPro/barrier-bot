@@ -10,7 +10,8 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const monthName = (d) => `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 
 // Pure: the numbers and flags from two snapshots and the month's work. Tested.
-function buildReport({ cur, prev, work, now = new Date() }) {
+// The milestone is a full sentence, because the milestone text (C7) reads it as is: "{milestone} Know another pest company…"
+function buildReport({ cur, prev, work, now = new Date(), city = 'your area', company = 'your company' }) {
   const n = (v) => (v == null ? null : Number(v));
   const grid = n(cur.grid_pct) ?? 0;
   const prevGrid = n(prev?.grid_pct) ?? 0;
@@ -25,9 +26,9 @@ function buildReport({ cur, prev, work, now = new Date() }) {
 
   // Milestones, best first. Only things the numbers prove.
   let milestone = null;
-  for (const t of [75, 50, 25]) if (grid >= t && prevGrid < t) { milestone = `top 3 on Google Maps in ${t}%+ of the area`; break; }
-  if (!milestone && aiHits > 0 && prevAi === 0) milestone = 'named in AI answers for the first time';
-  if (!milestone && cur.center_rank === 1 && prev?.center_rank !== 1) milestone = '#1 on Google Maps in the center of town';
+  for (const t of [75, 50, 25]) if (grid >= t && prevGrid < t) { milestone = `You're now top 3 on Google Maps in ${t}% or more of ${city}.`; break; }
+  if (!milestone && aiHits > 0 && prevAi === 0) milestone = `AI assistants like ChatGPT named ${company} for the first time this month.`;
+  if (!milestone && cur.center_rank === 1 && prev?.center_rank !== 1) milestone = `You're now #1 on Google Maps in the center of ${city}.`;
 
   const risks = [];
   if (prev && grid <= prevGrid - 10) risks.push(`map coverage fell from ${prevGrid}% to ${grid}%`);
@@ -51,7 +52,7 @@ async function monthlyReport({ db, job, deps = {} }) {
   const prev = snaps.find((s) => s.kind === 'monthly' && s.cycle === cycle - 1) || snaps.find((s) => s.kind === 'baseline') || null;
   const centerRank = (s) => (s?.data?.points || []).find((p) => p.row === 3 && p.col === 3)?.rank ?? null;
   const work = (await db.query('select kind, status from barrier.work_items where client_id = $1 and cycle = $2', [c.id, cycle - 1])).rows;
-  const r = buildReport({ cur: { ...cur, center_rank: centerRank(cur) }, prev: prev && { ...prev, center_rank: centerRank(prev) }, work, now: deps.now || new Date() });
+  const r = buildReport({ cur: { ...cur, center_rank: centerRank(cur) }, prev: prev && { ...prev, center_rank: centerRank(prev) }, work, now: deps.now || new Date(), city: c.registered_city || c.city || 'your area', company: c.company });
 
   const token = await ensureDashToken(db, c);
   const ghl = deps.ghl || new Ghl();

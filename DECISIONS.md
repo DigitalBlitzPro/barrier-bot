@@ -79,3 +79,10 @@ The one place for every rule. Newest decisions win; date each one.
   Every other platform (Wix, Squarespace, GHL sites, Shopify): Grok publishes from a monthly task with the text ready.
 - New sites we build: GitHub repo deployed on a static host, so the bot publishes pages itself and pages load fast.
 - Subject lines: S1/S2 nurture emails lowercase (read like a personal note); everything else capitalizes the first word only.
+
+## Pages (Dec 2)
+- Each month: 2 city-specific service pages ("Rodent Control in Kentwood, MI") and 1 homeowner-question article.
+- Order: main services (growth services, or the first two listed) in the home city, then main services in each other
+  service city, then the other services in the home city, then everywhere else. Never the same service and city twice;
+  "General Pest Control (recurring plan)" counts as General Pest Control.
+- The milestone text reads the Milestone Keyword field as a full sentence.

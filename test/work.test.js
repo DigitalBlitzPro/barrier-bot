@@ -15,7 +15,7 @@ test('report: compares with last month, finds milestones and risks only from the
   const r = buildReport({ cur: { grid_pct: 55, reviews: 48, rating: 4.8, ai_hits: 2, ai_asked: 10 }, prev: { grid_pct: 40, reviews: 41, ai_hits: 0 }, work, now: new Date('2026-12-26T00:00:00Z') });
   assert.equal(r.month, 'December 2026');
   assert.deepEqual([r.grid, r.prevGrid, r.newReviews, r.posts, r.pages], [55, 40, 7, 1, 1]); // 'ready' pages aren't live yet
-  assert.equal(r.milestone, 'top 3 on Google Maps in 50%+ of the area');
+  assert.equal(r.milestone, "You're now top 3 on Google Maps in 50% or more of your area.");
   assert.deepEqual(r.risks, []);
   const bad = buildReport({ cur: { grid_pct: 20, reviews: 41, rating: 3.9, ai_hits: 0 }, prev: { grid_pct: 40, reviews: 41, rating: 4.2, ai_hits: 0 }, work: [] });
   assert.equal(bad.milestone, null);
