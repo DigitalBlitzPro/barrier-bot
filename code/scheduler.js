@@ -5,6 +5,7 @@
 //   day 0 of each month  -> monthly_work      (4 Google posts scheduled weekly, 2 local pages, 1 article)
 //   day 26 of each month -> monthly_snapshot  (map grid, AI answers, reviews)
 //   day 27 of each month -> monthly_report    (fills the report fields in GHL and tags barrier-report-ready; C6 texts it)
+//   day 90 (founding clients only) -> founding_ask (tags barrier-founding-90; C15 asks for the review)
 // Clients with a connected job software also get a software_sync every 2 hours (finished jobs -> review asks).
 
 const { enqueueOnce } = require('./shared/queue');
@@ -38,11 +39,14 @@ function dueFor(client, now = new Date()) {
   const reportAt = new Date(start.getTime() + 27 * DAY);
   if (now >= snapAt) out.push({ type: 'monthly_snapshot', dedupeKey: `${client.id}:snap:${cycle + 1}`, runAfter: snapAt });
   if (now >= reportAt) out.push({ type: 'monthly_report', dedupeKey: `${client.id}:report:${cycle + 1}`, runAfter: reportAt });
+  // Founding clients: the review and before-and-after ask, once, 90 days after kickoff.
+  const day90 = new Date(new Date(client.activated_at).getTime() + 90 * DAY);
+  if (client.founding && now >= day90) out.push({ type: 'founding_ask', dedupeKey: `${client.id}:founding90`, runAfter: day90 });
   return out;
 }
 
 async function tick(db, now = new Date()) {
-  const clients = (await db.query(`select id, status, activated_at from barrier.clients where status = 'active'`)).rows;
+  const clients = (await db.query(`select id, status, activated_at, founding from barrier.clients where status = 'active'`)).rows;
   let queued = 0;
   for (const c of clients) {
     for (const j of dueFor(c, now)) if (await enqueueOnce(db, { type: j.type, clientId: c.id, dedupeKey: j.dedupeKey, runAfter: j.runAfter })) queued++;

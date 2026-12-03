@@ -95,3 +95,12 @@ The one place for every rule. Newest decisions win; date each one.
 - A scan request without a company or city doesn't fail: the contact gets barrier-scan-needs-info (GHL texts the form
   link) and #barrier-prospects is told.
 - Messages use one city field, "Barrier - Area": Registered City if set, else the address city, else "your area".
+
+## Founding clients (Dec 3)
+- The first 5 paying clients are founding clients (one per city, as always). Their first month is free with checkout
+  code FOUNDING (a GHL coupon: 100% off the first payment, 5 uses). In exchange, at 90 days they let us share their
+  before-and-after numbers (company name optional) and leave an honest review.
+- The bot marks the client (`founding`), tags `barrier-founding`, tells #barrier-client-management ("Founding client 2 of 5")
+  and gives Grok a task to check the first payment was $0. A charged founding client is flagged to Kenny; the bot never refunds.
+- When spot 5 is taken, Grok gets a task to turn off the coupon and remove the founding paragraph from the S1 Day 10 and Day 60 emails.
+- 90 days after kickoff the bot tags `barrier-founding-90`; C15 sends the review and before-and-after ask.

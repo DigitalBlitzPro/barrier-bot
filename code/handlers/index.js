@@ -6,6 +6,7 @@ const { baselineAudit, monthlySnapshot } = require('./measureJobs');
 const { monthlyReport } = require('./monthlyReport');
 const { monthlyWork } = require('./monthlyWork');
 const jobs = require('./clientJobs');
+const { foundingCheck, foundingAsk } = require('./founding');
 
 module.exports = {
   territory_scan: territoryScan,
@@ -27,4 +28,6 @@ module.exports = {
   review_approval: jobs.reviewApproval,
   photo_intake: jobs.photoIntake,
   referral: jobs.referral,
+  founding_check: foundingCheck,
+  founding_ask: foundingAsk,
 };

@@ -1,0 +1,54 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { foundingCheck, foundingAsk } = require('../code/handlers/founding');
+const { dueFor } = require('../code/scheduler');
+
+function fakeDb(row) {
+  const sqls = [];
+  return { sqls, async query(sql, params) { sqls.push([sql, params]); if (/update barrier\.clients set founding/.test(sql)) return { rows: row ? [row] : [] }; if (/insert into barrier\.grok_tasks/.test(sql)) return { rows: [{ id: sqls.length }] }; return { rows: row ? [row] : [] }; } };
+}
+
+test('founding: a spot is taken, tagged, announced and the invoice check is queued for Grok', async () => {
+  const db = fakeDb({ id: 7, company: 'Acme Pest', registered_city: 'Kentwood', ghl_contact_id: 'c7', n: '2' });
+  const said = []; const tags = [];
+  const out = await foundingCheck({ db, job: { client_id: 7 }, deps: { alert: async (ch, t) => said.push([ch, t]), ghl: { async addTags(id, t) { tags.push([id, t]); } } } });
+  assert.deepEqual(out, { founding: true, n: 2 });
+  assert.deepEqual(tags, [['c7', ['barrier-founding']]]);
+  assert.match(said[0][1], /Founding client 2 of 5: Acme Pest \(Kentwood\)/);
+  const tasks = db.sqls.filter(([s]) => /grok_tasks/.test(s)).map(([, p]) => p[1]);
+  assert.deepEqual(tasks, ['founding_invoice']);
+});
+
+test('founding: the fifth spot also queues the turn-off task', async () => {
+  const db = fakeDb({ id: 9, company: 'Bee Gone', registered_city: 'Wyoming', ghl_contact_id: 'c9', n: '5' });
+  const said = [];
+  await foundingCheck({ db, job: { client_id: 9 }, deps: { alert: async (ch, t) => said.push(t), skipGhl: true } });
+  const tasks = db.sqls.filter(([s]) => /grok_tasks/.test(s)).map(([, p]) => p[1]);
+  assert.deepEqual(tasks, ['founding_invoice', 'founding_full']);
+  assert.match(said[1], /All 5 founding spots are taken/);
+});
+
+test('founding: no spot left means nothing happens', async () => {
+  const db = fakeDb(null);
+  const out = await foundingCheck({ db, job: { client_id: 3 }, deps: { alert: async () => assert.fail('no alert'), skipGhl: true } });
+  assert.deepEqual(out, { founding: false });
+});
+
+test('founding ask: only active founding clients get tagged at day 90', async () => {
+  const tags = [];
+  const ghl = { async addTags(id, t) { tags.push(t); } };
+  const yes = await foundingAsk({ db: fakeDb({ id: 1, company: 'A', ghl_contact_id: 'c1', founding: true, status: 'active' }), job: { client_id: 1 }, deps: { ghl, alert: async () => {} } });
+  const no = await foundingAsk({ db: fakeDb({ id: 2, company: 'B', ghl_contact_id: 'c2', founding: false, status: 'active' }), job: { client_id: 2 }, deps: { ghl, alert: async () => {} } });
+  assert.deepEqual(yes, { asked: true });
+  assert.ok(no.skipped);
+  assert.deepEqual(tags, [['barrier-founding-90']]);
+});
+
+test('scheduler: founding_ask is due 90 days after kickoff, founding clients only', () => {
+  const base = { id: 4, status: 'active', activated_at: '2027-01-01T15:00:00Z' };
+  const at = (d) => new Date(d);
+  const has = (c, now) => dueFor(c, at(now)).some((j) => j.type === 'founding_ask');
+  assert.equal(has({ ...base, founding: true }, '2027-03-31T00:00:00Z'), false);
+  assert.equal(has({ ...base, founding: true }, '2027-04-01T16:00:00Z'), true);
+  assert.equal(has({ ...base, founding: false }, '2027-04-01T16:00:00Z'), false);
+});

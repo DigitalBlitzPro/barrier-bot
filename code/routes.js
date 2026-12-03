@@ -83,6 +83,7 @@ const ROUTES = {
     await enqueue(db, { type: 'baseline_audit', clientId: c.id, eventId, dedupeKey: parsed.contactId });
     await enqueue(db, { type: 'city_conflict_check', clientId: c.id, eventId, dedupeKey: `${parsed.contactId}:create` });
     await enqueue(db, { type: 'set_term', clientId: c.id, eventId, dedupeKey: parsed.contactId });
+    await enqueue(db, { type: 'founding_check', clientId: c.id, eventId, dedupeKey: parsed.contactId });
     if (parsed.raw['Barrier - Referred By']) await enqueue(db, { type: 'referral', clientId: c.id, eventId, dedupeKey: parsed.contactId });
     return { clientId: c.id };
   },

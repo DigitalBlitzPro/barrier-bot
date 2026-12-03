@@ -245,3 +245,6 @@ do $$ declare t text; begin
     execute format('create policy barrier_bot_all on barrier.%I for all to barrier_bot using (true) with check (true)', t);
   end loop;
 end $$;
+
+-- Founding clients (Dec 3): first 5 paying clients, first month free. Migration barrier_founding.
+alter table barrier.clients add column if not exists founding boolean not null default false;
