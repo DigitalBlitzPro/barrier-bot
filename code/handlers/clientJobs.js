@@ -11,7 +11,7 @@ const { decrypt } = require('../shared/secrets');
 const { connectorFor } = require('../shared/software');
 const { parseGhlWebhook } = require('../shared/ghlPayload');
 const agency = require('../shared/agency');
-const { addTask, GBP_CONNECT, websiteTask } = require('../shared/grokTasks');
+const { addTask, GBP_CONNECT, websiteTask, month1Tasks } = require('../shared/grokTasks');
 
 const { siteRepo: siteRepoOf } = require('../shared/github');
 
@@ -21,6 +21,10 @@ const digits = (p) => String(p || '').replace(/\D/g, '').slice(-10);
 async function startMonth1({ db, job, deps = {} }) {
   const c = await loadClient(db, job.client_id);
   const id = await enqueueOnce(db, { type: 'monthly_work', clientId: c.id, dedupeKey: `${c.id}:work:0` });
+  // Month-1 setup with no API (listings, Bing, Apple, ChatGPT profile, site fixes) goes to Grok's task page.
+  const audit = (await db.query(`select body from barrier.work_items where client_id = $1 and kind = 'site_audit' order by id desc limit 1`, [c.id])).rows[0];
+  const fixes = ((audit && audit.body && audit.body.checks) || []).filter((x) => !x.ok && x.fix).map((x) => x.fix);
+  for (const t of month1Tasks(c, fixes)) await addTask(db, { clientId: c.id, ...t, dedupeKey: `${c.id}:${t.kind}` });
   const token = await ensureDashToken(db, c);
   await (deps.notify || alert)('onboarding', `${c.company} is live. Month 1 work is queued (4 Google posts, 2 local pages, 1 article). Dashboard: ${dashLink(token)}`);
   return { queued: !!id };

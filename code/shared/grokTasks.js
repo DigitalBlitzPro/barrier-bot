@@ -77,4 +77,19 @@ async function markTask(db, id, { status, note, notify = alert }) {
   return t;
 }
 
-module.exports = { addTask, markTask, GBP_CONNECT, websiteTask, publishTask };
+// Month-1 setup promised on the sales page that has no API: listings, Bing and Apple profiles, the ChatGPT profile,
+// and the website fixes from the baseline audit. Each becomes a Grok task when the client goes live.
+function month1Tasks(c, fixes = []) {
+  const who = `${c.company}${c.registered_city ? ` (${c.registered_city})` : ''}`;
+  const nap = `Name: ${c.company}\nPhone: ${c.phone || '(on the contact)'}\nWebsite: ${c.website || '(none)'}\nAddress: as on their Google Business Profile`;
+  const list = [
+    { kind: 'm1_listings', title: `${c.company}: turn on directory listings`, instructions: `In ${who}'s GHL sub-account, open Reputation > Listings (or the listings tool Digital Blitz uses) and submit the business with exactly these details, matching the Google profile:\n${nap}\nIf listings aren't active for this sub-account, mark "Can't do: listings not set up".` },
+    { kind: 'm1_bing', title: `${c.company}: Bing Places profile`, instructions: `As contact@digitalblitzpro.com, go to bingplaces.com > Import from Google Business Profile, pick ${who}, and submit. Use the same details as Google:\n${nap}\nIf Bing asks for a verification code sent to the business, mark "Can't do" with "needs client code"; the bot will tell Kenny.` },
+    { kind: 'm1_apple', title: `${c.company}: Apple Business Connect`, instructions: `Go to businessconnect.apple.com, sign in with Digital Blitz's Apple ID, add ${who} with the same details as Google:\n${nap}\nApple verifies by phone call or document. If it needs the owner, mark "Can't do" with "needs client verification".` },
+    { kind: 'm1_chatgpt', title: `${c.company}: ChatGPT business profile`, instructions: `The client was asked during access to claim their ChatGPT business profile and add contact@digitalblitzpro.com as a teammate. In Gmail, accept that invite, then check the profile shows the same details as Google:\n${nap}\nNo invite yet: mark "Can't do: no ChatGPT invite yet".` },
+  ];
+  if (fixes.length) list.push({ kind: 'm1_site_fixes', title: `${c.company}: website fixes from the first audit`, instructions: `Signed in to ${c.website || 'their site'} as contact@digitalblitzpro.com, fix these from the baseline audit:\n${fixes.map((f) => `- ${f}`).join('\n')}\nSkip anything that needs the client (like a missing phone number you can't confirm) and say so in a "Can't do" note.` });
+  return list;
+}
+
+module.exports = { month1Tasks, addTask, markTask, GBP_CONNECT, websiteTask, publishTask };

@@ -310,3 +310,11 @@ test('scan without a company or city is tagged for the form link instead of fail
   assert.deepEqual(tags, ['barrier-scan-needs-info']);
   assert.equal(notes[0][0], 'prospects');
 });
+
+test('going live gives Grok the month-1 setup tasks, including the audit fixes', () => {
+  const { month1Tasks } = require('../code/shared/grokTasks');
+  const t = month1Tasks({ company: 'Bug Busters', registered_city: 'Mesa', phone: '480', website: 'bb.com' }, ['Add your phone number as text.']);
+  assert.deepEqual(t.map((x) => x.kind), ['m1_listings', 'm1_bing', 'm1_apple', 'm1_chatgpt', 'm1_site_fixes']);
+  assert.match(t[4].instructions, /Add your phone number as text/);
+  assert.equal(month1Tasks({ company: 'X' }).length, 4);
+});
