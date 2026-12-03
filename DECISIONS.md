@@ -86,3 +86,12 @@ The one place for every rule. Newest decisions win; date each one.
   service city, then the other services in the home city, then everywhere else. Never the same service and city twice;
   "General Pest Control (recurring plan)" counts as General Pest Control.
 - The milestone text reads the Milestone Keyword field as a full sentence.
+
+## Scan and city (Dec 3)
+- The $199 deadline counts 14 days from the scan's date in Detroit time. The bot also writes "Barrier - Offer Deadline Text"
+  ("December 16") for texts, because GHL's date field can print oddly.
+- If another client holds the scan's city, the scan page shows the waitlist instead of "Lock in {city}", and the contact
+  gets barrier-city-taken together with barrier-scan-ready, so S5 can send the waitlist version.
+- A scan request without a company or city doesn't fail: the contact gets barrier-scan-needs-info (GHL texts the form
+  link) and #barrier-prospects is told.
+- Messages use one city field, "Barrier - Area": Registered City if set, else the address city, else "your area".

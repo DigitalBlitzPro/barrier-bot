@@ -100,9 +100,11 @@ ${namedList.length ? `<p class="note">Named instead: ${namedList.map(([n]) => es
 <h2>Reviews vs. the map leaders</h2>
 <table><tr><th>Company</th><th>Rating</th><th>Reviews</th></tr>${reviewRows}</table>
 
-<div class="cta"><h2 style="margin:0">Lock in ${esc(scan.city)}</h2>
+${scan.taken ? `<div class="cta"><h2 style="margin:0">${esc(scan.city)} is taken for now</h2>
+<p>We take one pest company per city, and a company in ${esc(scan.city)} already has Blitz Barrier. Join the waitlist and we'll text you if it opens.</p>
+<a class="btn" href="${esc(scan.waitlist || 'https://link.digitalblitzpro.com/widget/form/5aLidQ7kQCfhefS3j60x')}">Join the waitlist</a></div>` : `<div class="cta"><h2 style="margin:0">Lock in ${esc(scan.city)}</h2>
 <p>We take one pest company per city. Start the Blitz Barrier Plan by ${esc(fmtDate(scan.offerDeadline))} and your first month is $199.</p>
-<a class="btn" href="${esc(cta)}">See the Blitz Barrier Plan</a></div>
+<a class="btn" href="${esc(cta)}">See the Blitz Barrier Plan</a></div>`}
 <p class="foot">Digital Blitz LLC · Rankings change by the hour; this is a snapshot from the date above.</p>
 </div></body></html>`;
 }

@@ -292,3 +292,21 @@ test('AI answers that failed are asked again before the month is counted', async
   assert.equal(out.length, 8);
   assert.equal(out.filter((x) => x.error).length, 0);
 });
+
+test('scan deadline counts Detroit days, and prints as plain text', () => {
+  const { deadlineFrom, deadlineText } = require('../code/handlers/territoryScan');
+  // 9:30 pm Detroit on Dec 2 is already Dec 3 in UTC; the deadline must still be Dec 2 + 14.
+  assert.equal(deadlineFrom(new Date('2026-12-03T02:30:00Z'), 14), '2026-12-16');
+  assert.equal(deadlineFrom(new Date('2026-12-02T15:00:00Z'), 14), '2026-12-16');
+  assert.equal(deadlineText('2026-12-16'), 'December 16');
+});
+
+test('scan without a company or city is tagged for the form link instead of failing', async () => {
+  const { territoryScan } = require('../code/handlers/territoryScan');
+  const tags = []; const notes = [];
+  const db = { async query() { return { rows: [{ id: 3, ghl_contact_id: 'c3', company: null, city: null, owner_name: 'Sam' }] }; } };
+  const out = await territoryScan({ db, job: { client_id: 3 }, deps: { ghl: { async addTags(id, t) { tags.push(...t); } }, notify: async (ch, t) => notes.push([ch, t]) } });
+  assert.deepEqual(out, { skipped: 'needs company and city' });
+  assert.deepEqual(tags, ['barrier-scan-needs-info']);
+  assert.equal(notes[0][0], 'prospects');
+});

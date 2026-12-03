@@ -58,6 +58,7 @@ test('territoryScan runs end to end and renders a page', async () => {
   const saved = [];
   const db = {
     async query(sql, params) {
+      if (/status = any/.test(sql)) return { rows: [] }; // no client holds the city
       if (/from barrier.clients/.test(sql)) return { rows: [{ id: 1, ghl_contact_id: 'c1', company: 'Bug Busters', registered_city: 'Grand Rapids', website: 'bugbusters.com' }] };
       saved.push({ sql, params });
       return { rows: [] };
@@ -74,6 +75,11 @@ test('territoryScan runs end to end and renders a page', async () => {
   assert.equal(data.grid.leaders[0].name, 'Rival Pest');
   const html = renderScan(data);
   assert.match(html, /Bug Busters/);
+  assert.equal(data.taken, false);
+  assert.match(html, /Lock in Grand Rapids/);
+  const taken = renderScan({ ...data, taken: true });
+  assert.match(taken, /Grand Rapids is taken for now/);
+  assert.doesNotMatch(taken, /first month is \$199/);
   assert.match(html, /Lock in Grand Rapids/);
   assert.ok(!/undefined|NaN/.test(html), 'no undefined/NaN in the page');
 });

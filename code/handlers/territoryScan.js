@@ -3,6 +3,7 @@
 // 3. Ask four AI assistants three homeowner questions.  4. Compare reviews with the competitors that hold the map.
 // 5. Save the scan, set the scan link and offer deadline in GHL, and add barrier-scan-ready (S5 texts the link).
 
+const { cityHolders } = require('../shared/city');
 const crypto = require('crypto');
 const { DataForSeo, strip, hostOf } = require('../shared/dataforseo');
 const { askAll, simpleName, ENGINES } = require('../shared/aiCheck');
@@ -74,7 +75,15 @@ function questionsFor(city, state) {
   ];
 }
 
-const addDays = (d, n) => new Date(d.getTime() + n * 86400000).toISOString().slice(0, 10);
+// The $199 deadline is counted in Detroit time (Kenny's day), not UTC: an evening scan was landing a day late.
+function deadlineFrom(now, days, tz = 'America/Detroit') {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now); // YYYY-MM-DD
+  const d = new Date(`${today}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+const deadlineText = (ymd) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+const WAITLIST = 'https://link.digitalblitzpro.com/widget/form/5aLidQ7kQCfhefS3j60x';
 
 async function writeVerdict(scan) {
   const facts = {
@@ -103,7 +112,16 @@ async function territoryScan({ db, job, deps = {} }) {
   if (!c) throw new Error(`client ${job.client_id} not found`);
   const company = c.company;
   const city = c.registered_city || c.city;
-  if (!company || !city) throw new Error(`scan needs a company and a city (got company=${!!company}, city=${!!city})`);
+  // A scan needs a company and a city. Without them, don't fail quietly: tag the contact so GHL texts the scan form
+  // link (where they fill both in), and tell Kenny.
+  if (!company || !city) {
+    if (!deps.skipGhl) {
+      await (deps.ghl || new Ghl()).addTags(c.ghl_contact_id, ['barrier-scan-needs-info']);
+      await (deps.notify || require('../shared/alert').alert)('prospects',
+        `Scan request from ${c.owner_name || c.company || 'a contact'} is missing ${[!company && 'company', !city && 'city'].filter(Boolean).join(' and ')}. They were sent the scan form link.`);
+    }
+    return { skipped: 'needs company and city' };
+  }
 
   const dfs = deps.dfs || new DataForSeo({ login: process.env.DATAFORSEO_LOGIN, password: process.env.DATAFORSEO_PASSWORD, budgetUsd: BUDGET_USD });
   const log = deps.log || ((m) => console.log(`[scan ${c.id}] ${m}`));
@@ -159,8 +177,12 @@ async function territoryScan({ db, job, deps = {} }) {
   const scan = { version: 1, firstName, company, city, state, keyword: KEYWORD, business, grid, points, ai, engines: ENGINES, createdAt: new Date().toISOString() };
   const verdict = await writeVerdict(scan);
   scan.verdict = verdict.text;
-  const offerDeadline = addDays(new Date(), OFFER_DAYS);
+  const offerDeadline = deadlineFrom(deps.now || new Date(), OFFER_DAYS);
   scan.offerDeadline = offerDeadline;
+  // One pest company per city: if a client already holds this city, the page shows the waitlist, not the $199 offer.
+  const holders = await cityHolders(db, city, c.id);
+  scan.taken = holders.length > 0;
+  scan.waitlist = WAITLIST;
 
   const token = require('../shared/linkToken').linkToken();
   await db.query('insert into barrier.scans (token, client_id, job_id, data) values ($1, $2, $3, $4)', [token, c.id, job.id, JSON.stringify(scan)]);
@@ -171,9 +193,12 @@ async function territoryScan({ db, job, deps = {} }) {
   if (!deps.skipGhl) {
     const ghl = deps.ghl || new Ghl();
     await ghl.setFields(c.ghl_contact_id, { 'contact.barrier_scan_link': link, 'contact.barrier_offer_deadline': offerDeadline });
-    await ghl.addTags(c.ghl_contact_id, ['barrier-scan-ready']);
+    // A plain-text copy of the deadline ("December 17") for texts, written separately so a missing field never blocks the scan.
+    try { await ghl.setFieldsByName(c.ghl_contact_id, { 'Barrier - Offer Deadline Text': deadlineText(offerDeadline) }); } catch (e) { log(`deadline text: ${e.message}`); }
+    // barrier-city-taken goes in the same call as barrier-scan-ready, so S5 sees both when it starts.
+    await ghl.addTags(c.ghl_contact_id, scan.taken ? ['barrier-city-taken', 'barrier-scan-ready'] : ['barrier-scan-ready']);
   }
-  return { link, top3Pct: grid.top3Pct, aiMentioned: ai.mentioned, aiAsked: ai.asked, onMaps: business.onMaps, usd: Math.round(usd * 1000) / 1000 };
+  return { link, taken: scan.taken, top3Pct: grid.top3Pct, aiMentioned: ai.mentioned, aiAsked: ai.asked, onMaps: business.onMaps, usd: Math.round(usd * 1000) / 1000 };
 }
 
-module.exports = { territoryScan, gridPoints, summarizeGrid, pickBusiness, questionsFor, isClient };
+module.exports = { deadlineFrom, deadlineText, territoryScan, gridPoints, summarizeGrid, pickBusiness, questionsFor, isClient };
