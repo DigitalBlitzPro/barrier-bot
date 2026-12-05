@@ -10,6 +10,8 @@ const { foundingCheck, foundingAsk } = require('./founding');
 
 module.exports = {
   territory_scan: territoryScan,
+  nurture_scan: (ctx) => territoryScan({ ...ctx, mode: 'nurture' }),
+  territory_rescan: (ctx) => territoryScan({ ...ctx, mode: 'rescan' }),
   city_conflict_check: cityConflictCheck,
   set_term: setTerm,
   resume,

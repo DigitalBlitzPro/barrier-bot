@@ -9,12 +9,15 @@ const { DataForSeo, strip, hostOf } = require('../shared/dataforseo');
 const { askAll, simpleName, ENGINES } = require('../shared/aiCheck');
 const { Ghl } = require('../shared/ghl');
 const { ask } = require('../shared/claude');
+const { scanSummary, scanInsight, rescanSummary, cidFromUrl } = require('../shared/scanFacts');
+const { NeedsSetup } = require('../shared/queue');
 
 const GRID = 7;            // 7x7 = 49 points
 const SPACING_MILES = 1;   // 6 miles edge to edge
 const KEYWORD = 'pest control';
 const BUDGET_USD = 3;      // hard cap on DataForSEO for one scan
 const OFFER_DAYS = 14;
+const MIN_BALANCE_USD = Number(process.env.DATAFORSEO_MIN_BALANCE || 5); // below this, no scans start
 
 // 49 points around a center, row by row from the north-west corner.
 function gridPoints(lat, lng, size = GRID, spacingMiles = SPACING_MILES) {
@@ -36,11 +39,12 @@ function isClient(item, biz) {
 }
 
 // Picks the prospect's own listing from a Maps search for their name.
-function pickBusiness(items, { company, website }) {
+function pickBusiness(items, { company, website, cid }) {
   const name = strip(simpleName(company));
   const domain = website ? hostOf(String(website).replace(/^https?:\/\//, '').split('/')[0]) : '';
   const list = (items || []).filter((i) => i.type === 'maps_search');
-  return list.find((i) => domain && hostOf(i.domain || '').includes(domain))
+  return (cid && list.find((i) => i.cid && String(i.cid) === String(cid)))
+    || list.find((i) => domain && hostOf(i.domain || '').includes(domain))
     || list.find((i) => name && strip(i.title).includes(name))
     || null;
 }
@@ -107,11 +111,20 @@ async function writeVerdict(scan) {
   }
 }
 
-async function territoryScan({ db, job, deps = {} }) {
+// mode: 'scan' (they asked, S4), 'nurture' (the bot scans a nurture contact it has full details for, v4 Path A),
+// 'rescan' (week 9 of the nurture: scan again and say what changed).
+async function territoryScan({ db, job, deps = {}, mode = 'scan' }) {
   const c = (await db.query('select * from barrier.clients where id = $1', [job.client_id])).rows[0];
   if (!c) throw new Error(`client ${job.client_id} not found`);
   const company = c.company;
   const city = c.registered_city || c.city;
+  const contactState = c.state ? String(c.state).trim() : '';
+  // Scans the bot starts on its own need a company, city and state, so it never guesses which Springfield. Missing any:
+  // no scan, and S1 sends them the "run your own scan" texts instead (tag barrier-autoscan-skipped).
+  if (mode !== 'scan' && (!company || !city || !contactState)) {
+    if (!deps.skipGhl) await (deps.ghl || new Ghl()).addTags(c.ghl_contact_id, ['barrier-autoscan-skipped']);
+    return { skipped: `needs ${[!company && 'company', !city && 'city', !contactState && 'state'].filter(Boolean).join(', ')}` };
+  }
   // A scan needs a company and a city. Without them, don't fail quietly: tag the contact so GHL texts the scan form
   // link (where they fill both in), and tell Kenny.
   if (!company || !city) {
@@ -125,10 +138,15 @@ async function territoryScan({ db, job, deps = {} }) {
 
   const dfs = deps.dfs || new DataForSeo({ login: process.env.DATAFORSEO_LOGIN, password: process.env.DATAFORSEO_PASSWORD, budgetUsd: BUDGET_USD });
   const log = deps.log || ((m) => console.log(`[scan ${c.id}] ${m}`));
+  // Spending check: don't start a scan the account can't pay for. NeedsSetup alerts Kenny once and retries tomorrow.
+  if (!deps.dfs) {
+    const bal = await dfs.balance().catch(() => null);
+    if (bal != null && bal < MIN_BALANCE_USD) throw new NeedsSetup(`DataForSEO balance is $${bal.toFixed(2)}, under $${MIN_BALANCE_USD}. Scans are paused until it's topped up.`);
+  }
 
   // 1. The business itself.
-  const found = await dfs.post('serp/google/maps/live/advanced', { keyword: `${company} ${city}`, location_code: 2840, language_code: 'en', depth: 20 });
-  const own = pickBusiness(found.items, { company, website: c.website });
+  const found = await dfs.post('serp/google/maps/live/advanced', { keyword: [company, city, contactState].filter(Boolean).join(' '), location_code: 2840, language_code: 'en', depth: 20 });
+  const own = pickBusiness(found.items, { company, website: c.website, cid: cidFromUrl(c.gbp_url) });
   let center = own ? { lat: own.latitude, lng: own.longitude } : null;
   if (!center) {
     // Not on Maps (or not findable): center the grid on the pest companies Google shows for the city.
@@ -138,7 +156,7 @@ async function territoryScan({ db, job, deps = {} }) {
     center = { lat: first.latitude, lng: first.longitude };
   }
   // Service-area businesses hide their address, so the state may come from other listings in the same search.
-  const state = own?.address_info?.region || (found.items || []).map((i) => i.address_info?.region).find(Boolean) || null;
+  const state = contactState || own?.address_info?.region || (found.items || []).map((i) => i.address_info?.region).find(Boolean) || null;
   const business = {
     name: own?.title || company, cid: own?.cid || null, domain: own?.domain || c.website || null,
     rating: own?.rating?.value ?? null, reviews: own?.rating?.votes_count ?? null, onMaps: !!own,
@@ -184,14 +202,34 @@ async function territoryScan({ db, job, deps = {} }) {
   scan.taken = holders.length > 0;
   scan.waitlist = WAITLIST;
 
+  const prev = mode === 'rescan'
+    ? (await db.query('select data from barrier.scans where client_id = $1 order by id desc limit 1', [c.id])).rows[0]?.data || null
+    : null;
+  scan.mode = mode;
   const token = require('../shared/linkToken').linkToken();
   await db.query('insert into barrier.scans (token, client_id, job_id, data) values ($1, $2, $3, $4)', [token, c.id, job.id, JSON.stringify(scan)]);
   const usd = dfs.spent + verdict.usd;
   await db.query('insert into barrier.spend (client_id, job_id, vendor, usd) values ($1, $2, $3, $4), ($1, $2, $5, $6)', [c.id, job.id, 'dataforseo', dfs.spent, 'anthropic', verdict.usd]);
 
   const link = `${(process.env.BARRIER_PUBLIC_URL || 'https://barrier-bot-production.up.railway.app').replace(/\/$/, '')}/scan/${token}`;
+  if (!deps.skipGhl && mode === 'rescan') {
+    // Week 9: only the re-scan fields and barrier-rescan-ready. No new deadline, and never barrier-scan-ready (that
+    // would start the results texts again). No earlier scan to compare with: no tag, so the email is skipped.
+    const ghl = deps.ghl || new Ghl();
+    if (!prev) return { link, skipped: 'no earlier scan to compare', usd: Math.round(usd * 1000) / 1000 };
+    await ghl.setFieldsByName(c.ghl_contact_id, { 'Barrier - Rescan Summary': rescanSummary(prev, scan), 'Barrier - Rescan Link': link });
+    await ghl.addTags(c.ghl_contact_id, ['barrier-rescan-ready']);
+    return { link, rescan: true, top3Pct: grid.top3Pct, usd: Math.round(usd * 1000) / 1000 };
+  }
   if (!deps.skipGhl) {
     const ghl = deps.ghl || new Ghl();
+    // The v4 nurture's lines from this scan. Written before the tag, so the first results text never goes out blank.
+    try {
+      await ghl.setFieldsByName(c.ghl_contact_id, {
+        'Barrier - Scan Summary': scanSummary(scan), 'Barrier - Scan Insight': scanInsight(scan),
+        'Barrier - Top3 Spots': String(grid.top3), 'Barrier - AI Mentioned': String(ai.mentioned), 'Barrier - AI Asked': String(ai.asked),
+      });
+    } catch (e) { log(`scan fields: ${e.message}`); }
     await ghl.setFields(c.ghl_contact_id, { 'contact.barrier_scan_link': link, 'contact.barrier_offer_deadline': offerDeadline });
     // A plain-text copy of the deadline ("December 17") for texts, written separately so a missing field never blocks the scan.
     try { await ghl.setFieldsByName(c.ghl_contact_id, { 'Barrier - Offer Deadline Text': deadlineText(offerDeadline) }); } catch (e) { log(`deadline text: ${e.message}`); }

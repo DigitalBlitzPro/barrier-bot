@@ -122,3 +122,19 @@ The one place for every rule. Newest decisions win; date each one.
 - The Territory Scan form doesn't ask for the profile link. The scan finds the business on Google Maps from company name and city.
 - The bot only saves a profile link that points at Google (Maps, Share links, g.page, Google Search/Maps listing pages).
   Anything else, usually the company's own website, counts as blank. The Onboarding Form still asks for it.
+
+## Nurture v4 scans (Dec 5)
+- Path A: S1 calls `/hook/<secret>/nurture-scan` for a contact with company, city and **state**. The bot scans them
+  (same scan as S4, ~$0.34), fills the v4 fields and tags `barrier-scan-ready`. Missing company, city or state:
+  no scan, tag `barrier-autoscan-skipped` (S1 sends the ask texts). Contacts tagged `barrier-data-closed`,
+  `barrier-data-not-pest` or `barrier-data-unsure` are never scanned. The contact's State is used, never guessed,
+  and a Barrier - GBP URL with a Google ID pins the exact listing.
+- Every scan (S4 or Path A) fills Barrier - Scan Summary (3 lines), Scan Insight (one sentence), Top3 Spots,
+  AI Mentioned and AI Asked. These lines are built from the numbers by code, not written by AI, so every word traces
+  to the scan.
+- Week 9: S1 calls `/hook/<secret>/nurture-rescan`. The bot scans again, writes Barrier - Rescan Summary and Rescan
+  Link, and tags `barrier-rescan-ready` (never `barrier-scan-ready`, and no new deadline). No earlier scan: no tag,
+  so E13 is skipped.
+- Spending check: no scan starts while the DataForSEO balance is under $5 (DATAFORSEO_MIN_BALANCE). Kenny gets one
+  alert and the scan retries the next day.
+- The offer sync also keeps "Barrier Founding Note" (the founding return line while spots remain, a single space after).

@@ -77,6 +77,21 @@ const ROUTES = {
     await enqueue(db, { type: 'territory_scan', clientId: c.id, eventId, dedupeKey: parsed.contactId });
     return { clientId: c.id };
   },
+  // v4 nurture, Path A: S1 asks the bot to scan a contact it has a company, city and state for (no form needed).
+  // Contacts Grok marked closed, not pest control or unsure are never scanned.
+  'nurture-scan': async ({ db, parsed, eventId }) => {
+    const tags = String(parsed.raw.tags || '').toLowerCase();
+    if (/barrier-data-(closed|not-pest|unsure)/.test(tags)) return { skipped: 'contact marked by the data check' };
+    const c = await upsertClient(db, parsed.contactId, { ...parsed.fields, status: 'prospect' }, parsed.raw);
+    await enqueue(db, { type: 'nurture_scan', clientId: c.id, eventId, dedupeKey: parsed.contactId });
+    return { clientId: c.id };
+  },
+  // v4 nurture, week 9: scan again and say what changed.
+  'nurture-rescan': async ({ db, parsed, eventId }) => {
+    const c = await upsertClient(db, parsed.contactId, { ...parsed.fields, status: 'prospect' }, parsed.raw);
+    await enqueue(db, { type: 'territory_rescan', clientId: c.id, eventId, dedupeKey: parsed.contactId });
+    return { clientId: c.id };
+  },
   // C1: paid. Start the baseline audit so it's ready before the kickoff call.
   'client/create': async ({ db, body, parsed, eventId }) => {
     const c = await upsertClient(db, parsed.contactId, { ...parsed.fields, status: 'purchased', plan: planFromTags(body) }, parsed.raw);

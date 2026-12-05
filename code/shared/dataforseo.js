@@ -18,6 +18,15 @@ class DataForSeo {
     return (await this.postAll(path, body))[0] || {};
   }
 
+  // Account balance in USD (free call).
+  async balance() {
+    const res = await this.fetch('https://api.dataforseo.com/v3/appendix/user_data', { headers: { Authorization: `Basic ${this.auth}` }, signal: AbortSignal.timeout(20000) });
+    const json = await res.json();
+    const b = json.tasks?.[0]?.result?.[0]?.money?.balance;
+    if (b == null) throw new Error('no balance in reply');
+    return Number(b);
+  }
+
   // Returns the whole result array (Google Ads search volume returns one item per keyword).
   async postAll(path, body) {
     if (this.budgetUsd != null && this.spent >= this.budgetUsd) {

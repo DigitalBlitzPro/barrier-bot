@@ -67,7 +67,7 @@ test('offer sync writes both custom values, and a failure becomes a Grok task in
   const written = [];
   const ok = await syncOffer(db, { ghl: { async setCustomValues(v) { written.push(v); } } });
   assert.equal(ok.synced, true);
-  assert.deepEqual(written[0], { 'Barrier Offer Line': '3 months free for the first 5 pest companies with code FOUNDING (3 of 5 spots left)', 'Barrier Spots Left': '3' });
+  assert.deepEqual(written[0], { 'Barrier Offer Line': '3 months free for the first 5 pest companies with code FOUNDING (3 of 5 spots left)', 'Barrier Spots Left': '3', 'Barrier Founding Note': 'Founding companies do one thing in return: a 20-minute recorded call with me at 90 days about how it went, good or bad.' });
   const tasks = [];
   const bad = await syncOffer(db, { ghl: { async setCustomValues() { throw new Error('HTTP 401 scope'); } }, say: async () => {}, addTask: async (d, t) => tasks.push(t) });
   assert.equal(bad.synced, false);
