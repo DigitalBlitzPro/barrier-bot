@@ -14,7 +14,7 @@ test('founding: a spot is taken, tagged, announced and the invoice check is queu
   const out = await foundingCheck({ db, job: { client_id: 7 }, deps: { alert: async (ch, t) => said.push([ch, t]), ghl: { async addTags(id, t) { tags.push([id, t]); }, async setCustomValues() {} } } });
   assert.equal(out.founding, true); assert.equal(out.n, 2);
   assert.deepEqual(tags, [['c7', ['barrier-founding']]]);
-  assert.match(said[0][1], /Founding client 2 of 5: Acme Pest \(Kentwood\). First 3 months free/);
+  assert.match(said[0][1], /Founding client 2 of 5: Acme Pest \(Kentwood\). First 3 months free; at 90 days they do a recorded review call/);
   const tasks = db.sqls.filter(([s]) => /grok_tasks/.test(s)).map(([, p]) => p[1]);
   assert.deepEqual(tasks, ['founding_invoice']);
 });
@@ -39,7 +39,7 @@ test('founding ask: only active founding clients get tagged at day 90', async ()
   const ghl = { async addTags(id, t) { tags.push(t); } };
   const yes = await foundingAsk({ db: fakeDb({ id: 1, company: 'A', ghl_contact_id: 'c1', founding: true, status: 'active' }), job: { client_id: 1 }, deps: { ghl, alert: async () => {} } });
   const no = await foundingAsk({ db: fakeDb({ id: 2, company: 'B', ghl_contact_id: 'c2', founding: false, status: 'active' }), job: { client_id: 2 }, deps: { ghl, alert: async () => {} } });
-  assert.deepEqual(yes, { asked: true });
+  assert.equal(yes.asked, true);
   assert.ok(no.skipped);
   assert.deepEqual(tags, [['barrier-founding-90']]);
 });
@@ -79,4 +79,13 @@ test('the scan page shows the founding offer while spots remain, then the $199 m
   const scan = { city: 'Kentwood', state: 'MI', company: 'Acme', business: { name: 'Acme', onMaps: true }, grid: { checked: 49, top3: 10, top3Pct: 20, leaders: [], notFound: 30 }, points: [], ai: { asked: 0, mentioned: 0, answers: [] }, offerDeadline: '2026-12-19', createdAt: '2026-12-05T00:00:00Z' };
   assert.match(renderScan(scan, offerFrom(2)), /first 3 months free \(3 of 5 spots left\)/);
   assert.match(renderScan(scan, offerFrom(5)), /first month is \$199/);
+});
+
+test('90-day review call: Kenny gets their before-and-after numbers', () => {
+  const { beforeAfter } = require('../code/handlers/founding');
+  const out = beforeAfter({ id: 1, grid_pct: 27, avg_rank: 4.1, ai_hits: 6, ai_asked: 12, reviews: 190 }, { id: 4, grid_pct: 51, avg_rank: 2.3, ai_hits: 17, ai_asked: 40, reviews: 214 });
+  assert.match(out, /Top 3 on the map: 27% of spots then 51% of spots/);
+  assert.match(out, /AI answers naming them: 6\/12 then 17\/40/);
+  assert.match(out, /Google reviews: 190 then 214/);
+  assert.equal(beforeAfter({ id: 1 }, { id: 1 }), 'No monthly numbers yet to compare.');
 });

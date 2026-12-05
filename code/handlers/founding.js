@@ -1,6 +1,6 @@
 // Founding clients (decided Dec 3, changed Dec 5): the first 5 standard-plan clients get 3 months free. In exchange,
-// at 90 days they write an honest review: positive or negative, they keep the free months either way, it says they got
-// 3 months free, and it never goes on Google or Yelp (both ban reviews given for something). New Website plan clients
+// at 90 days they do a recorded review call with Kenny (honest, positive or not; they keep the free months either way).
+// Anything published from it says they got 3 months free, and it never goes on Google or Yelp. New Website plan clients
 // are never founding. The bot never moves money: it marks the client, updates the live offer, tells Slack and gives
 // Grok tasks.
 
@@ -25,7 +25,7 @@ async function foundingCheck({ db, job, deps = {} }) {
   const say = deps.alert || alert;
   const ghl = deps.ghl || (deps.skipGhl ? null : new Ghl());
   if (ghl) await ghl.addTags(c.ghl_contact_id, ['barrier-founding']);
-  await say('clients', `Founding client ${n} of ${SPOTS}: ${c.company || 'unknown'} (${c.registered_city || 'no city'}). First 3 months free; at 90 days they write an honest review.`);
+  await say('clients', `Founding client ${n} of ${SPOTS}: ${c.company || 'unknown'} (${c.registered_city || 'no city'}). First 3 months free; at 90 days they do a recorded review call with you.`);
   await addTask(db, {
     clientId: c.id, kind: 'founding_invoice', dedupeKey: `founding_invoice:${c.id}`,
     title: `${c.company}: check the founding months are free`,
@@ -47,15 +47,33 @@ async function foundingCheck({ db, job, deps = {} }) {
   return { founding: true, n, offer: offer && offer.line };
 }
 
-// Day 90 after kickoff: ask for the honest review. GHL (C15) sends the ask on the tag.
+// Day 90 after kickoff: invite the founding client to a recorded 90-day review call with Kenny (decided Dec 5). GHL (C15)
+// texts and emails the booking link on the tag. The bot gives Kenny their before-and-after so the call is specific.
+function beforeAfter(first, last) {
+  if (!first || !last || first.id === last.id) return 'No monthly numbers yet to compare.';
+  const line = (label, a, b, unit = '') => (a == null || b == null) ? null : `${label}: ${a}${unit} then ${b}${unit}`;
+  return [
+    line('Top 3 on the map', first.grid_pct, last.grid_pct, '% of spots'),
+    line('Average map rank', first.avg_rank, last.avg_rank),
+    line('AI answers naming them', first.ai_hits != null ? `${first.ai_hits}/${first.ai_asked}` : null, last.ai_hits != null ? `${last.ai_hits}/${last.ai_asked}` : null),
+    line('Google reviews', first.reviews, last.reviews),
+  ].filter(Boolean).join('\n');
+}
+
 async function foundingAsk({ db, job, deps = {} }) {
   const c = (await db.query(
     `select id, company, ghl_contact_id, founding, status from barrier.clients where id = $1`, [job.client_id])).rows[0];
   if (!c || !c.founding || c.status !== 'active') return { skipped: 'not an active founding client' };
+  const snaps = (await db.query(
+    `select id, grid_pct, avg_rank, ai_hits, ai_asked, reviews from barrier.snapshots where client_id = $1 order by created_at`, [c.id])).rows;
+  const numbers = beforeAfter(snaps[0], snaps[snaps.length - 1]);
   const ghl = deps.ghl || (deps.skipGhl ? null : new Ghl());
   if (ghl) await ghl.addTags(c.ghl_contact_id, ['barrier-founding-90']);
-  await (deps.alert || alert)('clients', `${c.company} reached 90 days as a founding client. C15 is asking for their honest review.`);
-  return { asked: true };
+  await (deps.alert || alert)('clients', `${c.company} reached 90 days as a founding client. C15 sent them the link to book their recorded 90-day review call with you.
+Their numbers since kickoff:
+${numbers}
+Ask them to say what changed in their own words. When you publish the recording or quotes, say they got their first 3 months free.`);
+  return { asked: true, numbers };
 }
 
-module.exports = { foundingCheck, foundingAsk, SPOTS };
+module.exports = { foundingCheck, foundingAsk, beforeAfter, SPOTS };

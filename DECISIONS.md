@@ -102,8 +102,8 @@ The one place for every rule. Newest decisions win; date each one.
 
 ## Offer and founding clients (Dec 3, changed Dec 5)
 - Standard plan: the first 5 clients are founding clients and get their first 3 months free. In exchange, at 90 days
-  they write an honest review: positive or negative (they keep the free months either way), it says they got 3 months
-  free, and it never goes on Google or Yelp (both ban reviews given for something). Our site or Facebook is fine.
+  they do a recorded review call with Kenny (decided Dec 5): honest, positive or not, and they keep the free months
+  either way. Anything published from it says they got 3 months free, and nothing goes on Google or Yelp.
 - After those 5, the standard plan's first month is $199 (14-day deadline from the scan, as before).
 - New Website plan: unchanged, $497/mo from month one on a 12-month term, never founding.
 - Guarantee (all plans, already on the sales page): if the average map ranking for "pest control" in their city hasn't
@@ -114,7 +114,8 @@ The one place for every rule. Newest decisions win; date each one.
   told and Grok gets the exact values to type.
 - If two people buy the last spot at the same moment, the database allows only 5; anyone past 5 pays $199.
 - The bot tags `barrier-founding`, gives Grok a task to check the free months, and when spot 5 goes, a task to switch
-  the checkout to $199. 90 days after kickoff it tags `barrier-founding-90`; C15 asks for the review.
+  the checkout to $199. 90 days after kickoff it tags `barrier-founding-90` (C15 sends the booking link for the call) and posts their
+  before-and-after numbers to #barrier-client-management so Kenny's questions are specific.
 
 ## Google Business Profile link (Dec 4)
 - The Territory Scan form doesn't ask for the profile link. The scan finds the business on Google Maps from company name and city.
