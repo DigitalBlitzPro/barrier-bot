@@ -96,6 +96,10 @@ The one place for every rule. Newest decisions win; date each one.
   link) and #barrier-prospects is told.
 - Messages use one city field, "Barrier - Area": Registered City if set, else the address city, else "your area".
 
+## Directory listings (Dec 5)
+- Every client gets GHL Listings, turned on in their own sub-account by Grok as a month-1 task (`m1_listings`). If GHL
+  wants billing details to turn it on, Grok stops and Kenny handles it.
+
 ## Offer and founding clients (Dec 3, changed Dec 5)
 - Standard plan: the first 5 clients are founding clients and get their first 3 months free. In exchange, at 90 days
   they write an honest review: positive or negative (they keep the free months either way), it says they got 3 months
