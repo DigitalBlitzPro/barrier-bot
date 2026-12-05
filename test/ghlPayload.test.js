@@ -25,3 +25,17 @@ test('drops blanks and a malformed EIN', () => {
   assert.equal(p.fields.company, undefined);
   assert.equal(p.fields.ein, undefined);
 });
+
+test('only Google links are kept as the Google Business Profile link', () => {
+  const { isGbpLink } = require('../code/shared/ghlPayload');
+  for (const ok of ['https://maps.app.goo.gl/KZAju7gVTcrTMDFs8', 'https://share.google/abc123', 'https://g.page/r/CQxyz/review',
+    'https://goo.gl/maps/abc', 'https://www.google.com/maps/place/SolTerra/@40.5,-111.9,15z', 'https://maps.google.com/?cid=17111754125611137326',
+    'https://www.google.com/search?q=solterra&kgmid=/g/11', 'https://g.co/kgs/abc', 'https://business.google.com/n/123', 'maps.app.goo.gl/abc'])
+    assert.equal(isGbpLink(ok), true, ok);
+  for (const bad of ['https://www.solterraservices.com/', 'services.com', 'https://www.google.com/', 'https://goo.gl/abc',
+    'https://facebook.com/solterra', 'https://www.yelp.com/biz/solterra', 'not a link', 'https://google.com.evil.io/maps'])
+    assert.equal(isGbpLink(bad), false, bad);
+  const r = parseGhlWebhook({ contact_id: 'c1', customData: { gbp: 'https://www.solterraservices.com/', company: 'SolTerra' } });
+  assert.equal(r.fields.gbp_url, undefined);
+  assert.equal(r.fields.company, 'SolTerra');
+});

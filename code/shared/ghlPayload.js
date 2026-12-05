@@ -61,6 +61,21 @@ function toYesNo(v) {
   return null;
 }
 
+// A Google Business Profile link must point at Google: a Maps link, a Search "Share" link, or a Maps/Search page
+// for the listing. Anything else (usually the company's own website) is treated as if the field was left blank.
+const GBP_HOSTS = [/^maps\.app\.goo\.gl$/, /^g\.page$/, /^g\.co$/, /^share\.google$/, /^business\.google\.com$/,
+  /^(www\.|maps\.)?google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/];
+const GOOGLE = /^(www\.|maps\.)?google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/;
+function isGbpLink(v) {
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`); } catch { return false; }
+  const host = u.hostname.toLowerCase();
+  if (host === 'goo.gl') return u.pathname.startsWith('/maps');
+  if (host === 'g.co') return u.pathname.startsWith('/kgs');
+  if (GOOGLE.test(host) && !host.startsWith('maps.')) return /^\/(maps|search)\b/.test(u.pathname) || u.searchParams.has('cid') || u.searchParams.has('ludocid');
+  return GBP_HOSTS.some((re) => re.test(host));
+}
+
 function digitsOnly(v) {
   return String(v).replace(/\D/g, '');
 }
@@ -81,9 +96,10 @@ function parseGhlWebhook(body) {
     fields[col] = v;
   }
   if (fields.ein && fields.ein.length !== 9) delete fields.ein; // an EIN is always 9 digits; keep junk out
+  if (fields.gbp_url && !isGbpLink(fields.gbp_url)) delete fields.gbp_url; // not a Google link: never saved
   const contactId = flat.contact_id || flat.contactId || (body && body.contact && body.contact.id) || null;
   const locationId = (body && body.location && body.location.id) || flat.location_id || flat.locationId || null;
   return { contactId, locationId, fields, raw: flat };
 }
 
-module.exports = { parseGhlWebhook, FIELD_MAP };
+module.exports = { parseGhlWebhook, isGbpLink, FIELD_MAP };
