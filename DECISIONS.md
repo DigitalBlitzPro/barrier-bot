@@ -104,3 +104,8 @@ The one place for every rule. Newest decisions win; date each one.
   and gives Grok a task to check the first payment was $0. A charged founding client is flagged to Kenny; the bot never refunds.
 - When spot 5 is taken, Grok gets a task to turn off the coupon and remove the founding paragraph from the S1 Day 10 and Day 60 emails.
 - 90 days after kickoff the bot tags `barrier-founding-90`; C15 sends the review and before-and-after ask.
+
+## Google Business Profile link (Dec 4)
+- The Territory Scan form doesn't ask for the profile link. The scan finds the business on Google Maps from company name and city.
+- The bot only saves a profile link that points at Google (Maps, Share links, g.page, Google Search/Maps listing pages).
+  Anything else, usually the company's own website, counts as blank. The Onboarding Form still asks for it.
