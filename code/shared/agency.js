@@ -14,7 +14,7 @@ const SCOPES = [
   'contacts.write', 'contacts.readonly', 'locations/customFields.readonly', 'locations/customFields.write',
   'socialplanner/post.write', 'socialplanner/post.readonly', 'socialplanner/account.readonly', 'socialplanner/oauth.readonly', 'socialplanner/oauth.write',
   'blogs/post.write', 'blogs/post-update.write', 'blogs/check-slug.readonly', 'blogs/category.readonly', 'blogs/author.readonly', 'blogs/list.readonly',
-  'workflows.readonly',
+  'workflows.readonly', 'locations/customValues.readonly', 'locations/customValues.write',
 ];
 
 const publicUrl = () => (process.env.BARRIER_PUBLIC_URL || 'https://barrier-bot-production.up.railway.app').replace(/\/$/, '');
