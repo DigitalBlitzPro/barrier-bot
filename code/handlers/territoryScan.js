@@ -234,7 +234,10 @@ async function territoryScan({ db, job, deps = {}, mode = 'scan' }) {
     // A plain-text copy of the deadline ("December 17") for texts, written separately so a missing field never blocks the scan.
     try { await ghl.setFieldsByName(c.ghl_contact_id, { 'Barrier - Offer Deadline Text': deadlineText(offerDeadline) }); } catch (e) { log(`deadline text: ${e.message}`); }
     // barrier-city-taken goes in the same call as barrier-scan-ready, so S5 sees both when it starts.
-    await ghl.addTags(c.ghl_contact_id, scan.taken ? ['barrier-city-taken', 'barrier-scan-ready'] : ['barrier-scan-ready']);
+    // barrier-scan-auto marks a scan the bot started (v4 Path A), so N2 opens with "the info you sent us" instead of
+    // "your scan is ready". It goes in the same call, so N2 sees it when it starts.
+    const tags = [...(scan.taken ? ['barrier-city-taken'] : []), ...(mode === 'nurture' ? ['barrier-scan-auto'] : []), 'barrier-scan-ready'];
+    await ghl.addTags(c.ghl_contact_id, tags);
   }
   return { link, taken: scan.taken, top3Pct: grid.top3Pct, aiMentioned: ai.mentioned, aiAsked: ai.asked, onMaps: business.onMaps, usd: Math.round(usd * 1000) / 1000 };
 }

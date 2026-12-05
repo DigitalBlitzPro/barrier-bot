@@ -125,7 +125,8 @@ The one place for every rule. Newest decisions win; date each one.
 
 ## Nurture v4 scans (Dec 5)
 - Path A: S1 calls `/hook/<secret>/nurture-scan` for a contact with company, city and **state**. The bot scans them
-  (same scan as S4, ~$0.34), fills the v4 fields and tags `barrier-scan-ready`. Missing company, city or state:
+  (same scan as S4, ~$0.34), fills the v4 fields and tags `barrier-scan-auto` + `barrier-scan-ready` together
+  (N2 picks its opener from `barrier-scan-auto`). Missing company, city or state:
   no scan, tag `barrier-autoscan-skipped` (S1 sends the ask texts). Contacts tagged `barrier-data-closed`,
   `barrier-data-not-pest` or `barrier-data-unsure` are never scanned. The contact's State is used, never guessed,
   and a Barrier - GBP URL with a Google ID pins the exact listing.
