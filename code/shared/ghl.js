@@ -75,16 +75,23 @@ class Ghl {
     return this.call('PUT', `/contacts/${contactId}`, { customFields });
   }
 
-  // Location-wide custom values ({{custom_values.x}}), by name. Creates any that don't exist yet.
-  async setCustomValues(values) {
+  // Location-wide custom values ({{custom_values.x}}). Matches on the merge key made from the name ("Barrier Offer Line"
+  // -> barrier_offer_line) or on the name itself. Never creates one: a missing value is an error, so a near-duplicate
+  // can't appear next to the one the messages use. force re-writes values that already match (proves write access).
+  async setCustomValues(values, { force = false } = {}) {
     const r = await this.call('GET', `/locations/${LOCATION_ID()}/customValues`);
-    const byName = Object.fromEntries((r.customValues || []).map((v) => [String(v.name).trim().toLowerCase(), v]));
+    const list = r.customValues || [];
+    const keyOf = (v) => String(v.fieldKey || '').replace(/[{}\s]/g, '').replace(/^custom_values\./, '');
+    const changed = [];
     for (const [name, value] of Object.entries(values)) {
-      const cur = byName[name.trim().toLowerCase()];
-      if (cur && cur.value === value) continue;
-      if (cur) await this.call('PUT', `/locations/${LOCATION_ID()}/customValues/${cur.id}`, { name: cur.name, value });
-      else await this.call('POST', `/locations/${LOCATION_ID()}/customValues`, { name, value });
+      const key = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
+      const cur = list.find((v) => keyOf(v) === key) || list.find((v) => String(v.name).trim().toLowerCase() === name.trim().toLowerCase());
+      if (!cur) throw new Error(`custom value "${name}" ({{custom_values.${key}}}) doesn't exist in GHL`);
+      if (cur.value === value && !force) continue;
+      await this.call('PUT', `/locations/${LOCATION_ID()}/customValues/${cur.id}`, { name: cur.name, value });
+      changed.push(name);
     }
+    return changed;
   }
 
   async addTags(contactId, tags) {

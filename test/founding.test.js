@@ -56,8 +56,8 @@ test('scheduler: founding_ask is due 90 days after kickoff, founding clients onl
 const { offerFrom, syncOffer } = require('../code/shared/offer');
 
 test('offer: founding line counts down, then becomes the $199 first month', () => {
-  assert.equal(offerFrom(0).line, '3 months free for the first 5 pest companies (5 of 5 spots left)');
-  assert.equal(offerFrom(4).line, '3 months free for the first 5 pest companies (1 of 5 spots left)');
+  assert.equal(offerFrom(0).line, '3 months free for the first 5 pest companies with code FOUNDING (5 of 5 spots left)');
+  assert.equal(offerFrom(4).line, '3 months free for the first 5 pest companies with code FOUNDING (1 of 5 spots left)');
   assert.deepEqual([offerFrom(5).founding, offerFrom(5).left, offerFrom(5).line], [false, 0, '$199 for your first month']);
   assert.equal(offerFrom(7).left, 0);
 });
@@ -67,7 +67,7 @@ test('offer sync writes both custom values, and a failure becomes a Grok task in
   const written = [];
   const ok = await syncOffer(db, { ghl: { async setCustomValues(v) { written.push(v); } } });
   assert.equal(ok.synced, true);
-  assert.deepEqual(written[0], { 'Barrier Offer Line': '3 months free for the first 5 pest companies (3 of 5 spots left)', 'Barrier Spots Left': '3' });
+  assert.deepEqual(written[0], { 'Barrier Offer Line': '3 months free for the first 5 pest companies with code FOUNDING (3 of 5 spots left)', 'Barrier Spots Left': '3' });
   const tasks = [];
   const bad = await syncOffer(db, { ghl: { async setCustomValues() { throw new Error('HTTP 401 scope'); } }, say: async () => {}, addTask: async (d, t) => tasks.push(t) });
   assert.equal(bad.synced, false);
@@ -77,7 +77,7 @@ test('offer sync writes both custom values, and a failure becomes a Grok task in
 test('the scan page shows the founding offer while spots remain, then the $199 month', () => {
   const { renderScan } = require('../code/scanPage');
   const scan = { city: 'Kentwood', state: 'MI', company: 'Acme', business: { name: 'Acme', onMaps: true }, grid: { checked: 49, top3: 10, top3Pct: 20, leaders: [], notFound: 30 }, points: [], ai: { asked: 0, mentioned: 0, answers: [] }, offerDeadline: '2026-12-19', createdAt: '2026-12-05T00:00:00Z' };
-  assert.match(renderScan(scan, offerFrom(2)), /first 3 months free \(3 of 5 spots left\)/);
+  assert.match(renderScan(scan, offerFrom(2)), /first 3 months free with code FOUNDING \(3 of 5 spots left\)/);
   assert.match(renderScan(scan, offerFrom(5)), /first month is \$199/);
 });
 
@@ -88,4 +88,19 @@ test('90-day review call: Kenny gets their before-and-after numbers', () => {
   assert.match(out, /AI answers naming them: 6\/12 then 17\/40/);
   assert.match(out, /Google reviews: 190 then 214/);
   assert.equal(beforeAfter({ id: 1 }, { id: 1 }), 'No monthly numbers yet to compare.');
+});
+
+test('custom values: matched by merge key, written with PUT, never created', async () => {
+  const { Ghl } = require('../code/shared/ghl');
+  const g = Object.create(Ghl.prototype);
+  const calls = [];
+  g.call = async (m, path, body) => { calls.push([m, path, body]); if (m === 'GET') return { customValues: [
+    { id: 'a', name: 'Barrier Offer Line', fieldKey: '{{ custom_values.barrier_offer_line }}', value: 'old' },
+    { id: 'b', name: 'barrier spots left', fieldKey: '{{ custom_values.barrier_spots_left }}', value: '5' } ] }; return {}; };
+  const changed = await g.setCustomValues({ 'Barrier Offer Line': 'new', 'Barrier Spots Left': '5' });
+  assert.deepEqual(changed, ['Barrier Offer Line']);
+  assert.deepEqual(calls.filter(([m]) => m === 'PUT').map(([, p, b]) => [p.split('/').pop(), b.value]), [['a', 'new']]);
+  const forced = await g.setCustomValues({ 'Barrier Spots Left': '5' }, { force: true });
+  assert.deepEqual(forced, ['Barrier Spots Left']);
+  await assert.rejects(g.setCustomValues({ 'Barrier Missing': 'x' }), /doesn't exist/);
 });

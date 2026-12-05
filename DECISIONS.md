@@ -109,7 +109,8 @@ The one place for every rule. Newest decisions win; date each one.
 - Guarantee (all plans, already on the sales page): if the average map ranking for "pest control" in their city hasn't
   improved in 90 days, we keep working free until it does.
 - The offer updates itself: the bot counts founding clients (`founding`) and writes the GHL custom values
-  "Barrier Offer Line" and "Barrier Spots Left" after each purchase and on every deploy. Every nurture message uses the
+  "Barrier Offer Line" (`{{custom_values.barrier_offer_line}}`: "3 months free for the first 5 pest companies with code
+  FOUNDING (5 of 5 spots left)", then "$199 for your first month") and "Barrier Spots Left" (`{{custom_values.barrier_spots_left}}`) after each purchase and on every deploy. Every nurture message uses the
   offer line; scan pages and `GET /offer` (for the sales page) show the same state. If GHL refuses the update, Slack is
   told and Grok gets the exact values to type.
 - If two people buy the last spot at the same moment, the database allows only 5; anyone past 5 pays $199.
