@@ -11,10 +11,10 @@ function fakeDb(row) {
 test('founding: a spot is taken, tagged, announced and the invoice check is queued for Grok', async () => {
   const db = fakeDb({ id: 7, company: 'Acme Pest', registered_city: 'Kentwood', ghl_contact_id: 'c7', n: '2' });
   const said = []; const tags = [];
-  const out = await foundingCheck({ db, job: { client_id: 7 }, deps: { alert: async (ch, t) => said.push([ch, t]), ghl: { async addTags(id, t) { tags.push([id, t]); } } } });
-  assert.deepEqual(out, { founding: true, n: 2 });
+  const out = await foundingCheck({ db, job: { client_id: 7 }, deps: { alert: async (ch, t) => said.push([ch, t]), ghl: { async addTags(id, t) { tags.push([id, t]); }, async setCustomValues() {} } } });
+  assert.equal(out.founding, true); assert.equal(out.n, 2);
   assert.deepEqual(tags, [['c7', ['barrier-founding']]]);
-  assert.match(said[0][1], /Founding client 2 of 5: Acme Pest \(Kentwood\)/);
+  assert.match(said[0][1], /Founding client 2 of 5: Acme Pest \(Kentwood\). First 3 months free/);
   const tasks = db.sqls.filter(([s]) => /grok_tasks/.test(s)).map(([, p]) => p[1]);
   assert.deepEqual(tasks, ['founding_invoice']);
 });
@@ -51,4 +51,32 @@ test('scheduler: founding_ask is due 90 days after kickoff, founding clients onl
   assert.equal(has({ ...base, founding: true }, '2027-03-31T00:00:00Z'), false);
   assert.equal(has({ ...base, founding: true }, '2027-04-01T16:00:00Z'), true);
   assert.equal(has({ ...base, founding: false }, '2027-04-01T16:00:00Z'), false);
+});
+
+const { offerFrom, syncOffer } = require('../code/shared/offer');
+
+test('offer: founding line counts down, then becomes the $199 first month', () => {
+  assert.equal(offerFrom(0).line, '3 months free for the first 5 pest companies (5 of 5 spots left)');
+  assert.equal(offerFrom(4).line, '3 months free for the first 5 pest companies (1 of 5 spots left)');
+  assert.deepEqual([offerFrom(5).founding, offerFrom(5).left, offerFrom(5).line], [false, 0, '$199 for your first month']);
+  assert.equal(offerFrom(7).left, 0);
+});
+
+test('offer sync writes both custom values, and a failure becomes a Grok task instead of an error', async () => {
+  const db = { async query(sql) { if (/count/.test(sql)) return { rows: [{ n: 2 }] }; return { rows: [{ id: 1 }] }; } };
+  const written = [];
+  const ok = await syncOffer(db, { ghl: { async setCustomValues(v) { written.push(v); } } });
+  assert.equal(ok.synced, true);
+  assert.deepEqual(written[0], { 'Barrier Offer Line': '3 months free for the first 5 pest companies (3 of 5 spots left)', 'Barrier Spots Left': '3' });
+  const tasks = [];
+  const bad = await syncOffer(db, { ghl: { async setCustomValues() { throw new Error('HTTP 401 scope'); } }, say: async () => {}, addTask: async (d, t) => tasks.push(t) });
+  assert.equal(bad.synced, false);
+  assert.equal(tasks[0].kind, 'offer_values');
+});
+
+test('the scan page shows the founding offer while spots remain, then the $199 month', () => {
+  const { renderScan } = require('../code/scanPage');
+  const scan = { city: 'Kentwood', state: 'MI', company: 'Acme', business: { name: 'Acme', onMaps: true }, grid: { checked: 49, top3: 10, top3Pct: 20, leaders: [], notFound: 30 }, points: [], ai: { asked: 0, mentioned: 0, answers: [] }, offerDeadline: '2026-12-19', createdAt: '2026-12-05T00:00:00Z' };
+  assert.match(renderScan(scan, offerFrom(2)), /first 3 months free \(3 of 5 spots left\)/);
+  assert.match(renderScan(scan, offerFrom(5)), /first month is \$199/);
 });

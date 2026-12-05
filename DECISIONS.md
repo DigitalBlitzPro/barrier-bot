@@ -96,14 +96,21 @@ The one place for every rule. Newest decisions win; date each one.
   link) and #barrier-prospects is told.
 - Messages use one city field, "Barrier - Area": Registered City if set, else the address city, else "your area".
 
-## Founding clients (Dec 3)
-- The first 5 paying clients are founding clients (one per city, as always). Their first month is free with checkout
-  code FOUNDING (a GHL coupon: 100% off the first payment, 5 uses). In exchange, at 90 days they let us share their
-  before-and-after numbers (company name optional) and leave an honest review.
-- The bot marks the client (`founding`), tags `barrier-founding`, tells #barrier-client-management ("Founding client 2 of 5")
-  and gives Grok a task to check the first payment was $0. A charged founding client is flagged to Kenny; the bot never refunds.
-- When spot 5 is taken, Grok gets a task to turn off the coupon and remove the founding paragraph from the S1 Day 10 and Day 60 emails.
-- 90 days after kickoff the bot tags `barrier-founding-90`; C15 sends the review and before-and-after ask.
+## Offer and founding clients (Dec 3, changed Dec 5)
+- Standard plan: the first 5 clients are founding clients and get their first 3 months free. In exchange, at 90 days
+  they write an honest review: positive or negative (they keep the free months either way), it says they got 3 months
+  free, and it never goes on Google or Yelp (both ban reviews given for something). Our site or Facebook is fine.
+- After those 5, the standard plan's first month is $199 (14-day deadline from the scan, as before).
+- New Website plan: unchanged, $497/mo from month one on a 12-month term, never founding.
+- Guarantee (all plans, already on the sales page): if the average map ranking for "pest control" in their city hasn't
+  improved in 90 days, we keep working free until it does.
+- The offer updates itself: the bot counts founding clients (`founding`) and writes the GHL custom values
+  "Barrier Offer Line" and "Barrier Spots Left" after each purchase and on every deploy. Every nurture message uses the
+  offer line; scan pages and `GET /offer` (for the sales page) show the same state. If GHL refuses the update, Slack is
+  told and Grok gets the exact values to type.
+- If two people buy the last spot at the same moment, the database allows only 5; anyone past 5 pays $199.
+- The bot tags `barrier-founding`, gives Grok a task to check the free months, and when spot 5 goes, a task to switch
+  the checkout to $199. 90 days after kickoff it tags `barrier-founding-90`; C15 asks for the review.
 
 ## Google Business Profile link (Dec 4)
 - The Territory Scan form doesn't ask for the profile link. The scan finds the business on Google Maps from company name and city.

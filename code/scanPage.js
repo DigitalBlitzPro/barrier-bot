@@ -18,7 +18,7 @@ function fmtDate(iso) {
   return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }
 
-function renderScan(scan) {
+function renderScan(scan, offer = null) {
   const b = scan.business;
   const g = scan.grid;
   const where = scan.state ? `${scan.city}, ${scan.state}` : scan.city;
@@ -103,7 +103,9 @@ ${namedList.length ? `<p class="note">Named instead: ${namedList.map(([n]) => es
 ${scan.taken ? `<div class="cta"><h2 style="margin:0">${esc(scan.city)} is taken for now</h2>
 <p>We take one pest company per city, and a company in ${esc(scan.city)} already has Blitz Barrier. Join the waitlist and we'll text you if it opens.</p>
 <a class="btn" href="${esc(scan.waitlist || 'https://link.digitalblitzpro.com/widget/form/5aLidQ7kQCfhefS3j60x')}">Join the waitlist</a></div>` : `<div class="cta"><h2 style="margin:0">Lock in ${esc(scan.city)}</h2>
-<p>We take one pest company per city. Start the Blitz Barrier Plan by ${esc(fmtDate(scan.offerDeadline))} and your first month is $199.</p>
+<p>We take one pest company per city. ${offer && offer.founding
+  ? `Founding offer: the first ${offer.spots} pest companies get their first 3 months free (${offer.left} of ${offer.spots} spots left). If your map ranking hasn't improved in 90 days, we keep working free until it does.`
+  : `Start the Blitz Barrier Plan by ${esc(fmtDate(scan.offerDeadline))} and your first month is $199. If your map ranking hasn't improved in 90 days, we keep working free until it does.`}</p>
 <a class="btn" href="${esc(cta)}">See the Blitz Barrier Plan</a></div>`}
 <p class="foot">Digital Blitz LLC · Rankings change by the hour; this is a snapshot from the date above.</p>
 </div></body></html>`;

@@ -84,6 +84,10 @@ function startWorker({ everyMs = 15000 } = {}) {
     .catch((e) => console.error('[worker] recover', e.message));
   setTimeout(() => recover(2), 20000);
   setInterval(() => recover(30), 600000);
+  // Keep the live offer in GHL's custom values current after every deploy (cheap; skips values that already match).
+  setTimeout(() => withDb((db) => require('./shared/offer').syncOffer(db, { ghl: new (require('./shared/ghl').Ghl)() }))
+    .then((o) => o && console.log(`[worker] offer: ${o.line}${o.synced ? '' : ` (not synced: ${o.error})`}`))
+    .catch((e) => console.error('[worker] offer sync', e.message)), 40000);
   tick();
 }
 

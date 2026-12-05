@@ -75,6 +75,18 @@ class Ghl {
     return this.call('PUT', `/contacts/${contactId}`, { customFields });
   }
 
+  // Location-wide custom values ({{custom_values.x}}), by name. Creates any that don't exist yet.
+  async setCustomValues(values) {
+    const r = await this.call('GET', `/locations/${LOCATION_ID()}/customValues`);
+    const byName = Object.fromEntries((r.customValues || []).map((v) => [String(v.name).trim().toLowerCase(), v]));
+    for (const [name, value] of Object.entries(values)) {
+      const cur = byName[name.trim().toLowerCase()];
+      if (cur && cur.value === value) continue;
+      if (cur) await this.call('PUT', `/locations/${LOCATION_ID()}/customValues/${cur.id}`, { name: cur.name, value });
+      else await this.call('POST', `/locations/${LOCATION_ID()}/customValues`, { name, value });
+    }
+  }
+
   async addTags(contactId, tags) {
     return this.call('POST', `/contacts/${contactId}/tags`, { tags });
   }

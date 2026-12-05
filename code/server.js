@@ -4,6 +4,7 @@
 // GHL's standard Webhook action needs no extra headers.
 
 const http = require('http');
+const { offerState } = require('./shared/offer');
 const crypto = require('crypto');
 const { withDb } = require('./shared/db');
 const { handle } = require('./routes');
@@ -196,6 +197,12 @@ function createServer({ runWithDb = withDb } = {}) {
         return res.end(JSON.stringify({ city: city.slice(0, 60), available: true, unchecked: true }));
       }
     }
+    // The live offer for the sales page: founding spots left, or the $199 first month.
+    if (req.method === 'GET' && /^\/offer\/?(\?.*)?$/.test(req.url || '')) {
+      const o = await runWithDb((db) => offerState(db)).catch(() => null);
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify(o || { founding: false, unchecked: true, line: '$199 for your first month' }));
+    }
     // A prospect's Territory Scan page.
     const scanMatch = req.method === 'GET' && /^\/scan\/([A-Za-z0-9_-]{10,40})\/?(?:\?.*)?$/.exec(req.url || '');
     if (scanMatch) {
@@ -203,8 +210,9 @@ function createServer({ runWithDb = withDb } = {}) {
         const r = await runWithDb((db) => db.query('select data from barrier.scans where token = $1', [scanMatch[1]]));
         const row = r && r.rows[0];
         if (!row) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Scan not found'); }
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, max-age=300', 'X-Robots-Tag': 'noindex' });
-        return res.end(renderScan(row.data));
+        const offer = await runWithDb((db) => offerState(db)).catch(() => null);
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, max-age=60', 'X-Robots-Tag': 'noindex' });
+        return res.end(renderScan(row.data, offer));
       } catch (e) {
         console.error('[scan page]', e.message);
         res.writeHead(500, { 'Content-Type': 'text/plain' }); return res.end('Something went wrong loading this scan.');
