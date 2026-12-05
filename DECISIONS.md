@@ -136,6 +136,10 @@ The one place for every rule. Newest decisions win; date each one.
 - Week 9: S1 calls `/hook/<secret>/nurture-rescan`. The bot scans again, writes Barrier - Rescan Summary and Rescan
   Link, and tags `barrier-rescan-ready` (never `barrier-scan-ready`, and no new deadline). No earlier scan: no tag,
   so E13 is skipped.
+- A first scan (S4 or Path A) that fails for good tags `barrier-scan-needs-info`, so Scan Needs Info follows up and
+  then moves them to the monthly nurture.
+- S2 week 1 (Dec 5): S2 removes `barrier-rescan-ready`, calls `nurture-rescan` for contacts with a scan, and sends
+  "your map this month" with the re-scan (about $0.34 per scanned contact per month).
 - Spending check: no scan starts while the DataForSEO balance is under $5 (DATAFORSEO_MIN_BALANCE). Kenny gets one
   alert and the scan retries the next day.
 - The offer sync also keeps "Barrier Founding Note" (the founding return line while spots remain, a single space after).

@@ -63,6 +63,12 @@ async function runOne(db, { notify = alert, list = handlers } = {}) {
     const retry = await fail(db, job, e);
     console.error(`[job ${job.id} ${job.type}] ${retry ? 'will retry' : 'FAILED'}: ${e.message}`);
     if (!retry) await failureAlert(job, client, e, notify);
+    // A first scan that failed for good: tag the contact so BARRIER | Scan Needs Info follows up and, if they still
+    // don't scan, moves them to the monthly nurture. Nobody is left stuck with no next step.
+    if (!retry && ['territory_scan', 'nurture_scan'].includes(job.type) && client && client.ghl_contact_id) {
+      try { await new (require('./shared/ghl').Ghl)().addTags(client.ghl_contact_id, ['barrier-scan-needs-info']); }
+      catch (t) { console.error(`[job ${job.id}] scan-failed tag: ${t.message}`); }
+    }
   }
   return true;
 }
