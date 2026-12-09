@@ -36,3 +36,9 @@ See `SETUP.md`.
 
 ## Next
 1. Kenny's setup items, then a first real Territory Scan and one test client end to end.
+
+## Grok connector (Dec 9)
+- `/mcp` live (answers 401 without the key). GHL_APP_SCOPES in Railway now lists 54 scopes (22 old + 32 new for Grok).
+- Waiting on Kenny: (1) add the 32 new scopes to the app in the Marketplace and re-install on the agency;
+  (2) create Railway variable GROK_MCP_KEY (40+ random characters) and paste it into Grok's connector header.
+- Not yet verified end to end: no ghl_request has run against a real sub-account (needs the key, which Claude doesn't hold).
