@@ -158,7 +158,19 @@ async function status(db, opts = {}) {
   let subAccountToken = false, snapshot = false;
   try { subAccountToken = !!(await locationToken(db, template, opts)); } catch (e) { subAccountToken = `no: ${String(e.message).slice(0, 120)}`; }
   try { snapshot = !!(await findSnapshot(db, opts)); } catch (e) { snapshot = `no: ${String(e.message).slice(0, 120)}`; }
-  return { connected: true, subAccounts, subAccountToken, snapshot, agencyKey: !!(opts.env || process.env).GHL_AGENCY_TOKEN };
+  // Read-only checks for Grok's connector (Dec 9): how many sub-accounts have the app, and whether the newer scopes reached the token.
+  let appInstalledOn = null, tagsScope = null;
+  const appId = String(process.env.GHL_CLIENT_ID || '').split('-')[0];
+  try {
+    const j = (await agencyCall(db, 'GET', `/oauth/installedLocations?companyId=${v.companyId}&appId=${appId}&isInstalled=true&limit=500`, null, opts)).json;
+    appInstalledOn = (j.locations || []).length;
+  } catch (e) { appInstalledOn = `no: ${String(e.message).slice(0, 120)}`; }
+  try {
+    const tok = await locationToken(db, template, opts);
+    const r = await (opts.fetchImpl || fetch)(`${BASE}/locations/${template}/tags`, { headers: { Authorization: `Bearer ${tok}`, Version: '2021-07-28', Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+    tagsScope = r.ok ? true : `no: HTTP ${r.status}`;
+  } catch (e) { tagsScope = `no: ${String(e.message).slice(0, 120)}`; }
+  return { connected: true, subAccounts, appInstalledOn, subAccountToken, tagsScope, snapshot, agencyKey: !!(opts.env || process.env).GHL_AGENCY_TOKEN };
 }
 
 module.exports = { startUrl, finishInstall, agencyToken, locationToken, createLocation, findSnapshot, status, SCOPES, _cache: cache };
