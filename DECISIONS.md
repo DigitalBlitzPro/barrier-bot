@@ -143,3 +143,14 @@ The one place for every rule. Newest decisions win; date each one.
 - Spending check: no scan starts while the DataForSEO balance is under $5 (DATAFORSEO_MIN_BALANCE). Kenny gets one
   alert and the scan retries the next day.
 - The offer sync also keeps "Barrier Founding Note" (the founding return line while spots remain, a single space after).
+
+## Grok's connector to every sub-account (Dec 9)
+- Grok reaches every GHL sub-account through Barrier Bot, not per-sub-account Lead Connector sign-ins: a remote MCP server at
+  `POST /mcp` (code/shared/mcp.js), added in Grok as a custom connector "Blitz Barrier Bot" with header
+  `Authorization: Bearer <GROK_MCP_KEY>` (Railway variable; Kenny copies it from Railway into Grok, never into chat).
+- Tools: `list_subaccounts` and `ghl_request` (any GHL API call in one sub-account, using the agency app's token for it).
+  Blocked: deleting a sub-account, OAuth, SaaS billing. `workflows.delete` is deliberately not a scope.
+- The same calls are also on Grok's private link: `/grok/<GROK_TASKS_SECRET>/ghl` (help), `/ghl/locations`, `POST /ghl`.
+- The app's scopes in the Marketplace must match `SCOPES` in code/shared/agency.js. New scopes only reach the token after a
+  re-install on the agency (Marketplace Install link, or /oauth/app/start?version_id=<app id>).
+- The workflow API is a GHL private beta: only sub-accounts HighLevel enabled accept it (else 403 WORKFLOW_API_NOT_ENABLED_FOR_LOCATION).

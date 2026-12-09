@@ -13,6 +13,7 @@ const { startScheduler } = require('./scheduler');
 const { renderScan } = require('./scanPage');
 const { renderDash, loadDash, renderWork } = require('./dashPage');
 const agency = require('./shared/agency');
+const mcp = require('./shared/mcp');
 const { renderTasks } = require('./grokPage');
 const { markTask } = require('./shared/grokTasks');
 const { encrypt } = require('./shared/secrets');
@@ -119,6 +120,7 @@ function sameSecret(given, expected) {
   return a.length === b.length && require('crypto').timingSafeEqual(a, b);
 }
 
+const publicBase = () => (process.env.BARRIER_PUBLIC_URL || 'https://barrier-bot-production.up.railway.app').replace(/\/$/, '');
 const page = (res, status, html) => { res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }); res.end(html); };
 const note = (title, text) => `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body style="font:17px/1.5 system-ui;max-width:640px;margin:40px auto;padding:0 16px"><h1>${title}</h1><p>${text}</p></body></html>`;
 
@@ -142,6 +144,25 @@ async function ownerRoutes(req, res, runWithDb) {
   if (req.method === 'GET' && /^\/oauth\/(app|ghl)\/status$/.test(url.pathname)) {
     try { send(res, 200, await runWithDb((db) => agency.status(db))); } catch (e) { send(res, 500, { connected: false, reason: e.message }); }
     return true;
+  }
+  // Grok's GHL access to every sub-account (code/shared/grokGhl.js).
+  const gg = /^\/grok\/([^/]+)\/ghl(\/locations)?\/?$/.exec(url.pathname);
+  if (gg) {
+    if (!sameSecret(gg[1], process.env.GROK_TASKS_SECRET)) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found'); return true; }
+    const grokGhl = require('./shared/grokGhl');
+    try {
+      if (req.method === 'GET' && !gg[2]) {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
+        res.end(grokGhl.HELP(`${publicBase()}/grok/${gg[1]}`)); return true;
+      }
+      if (req.method === 'GET' && gg[2]) { const out = await runWithDb((db) => grokGhl.locations(db)); send(res, out.status, out.body); return true; }
+      if (req.method === 'POST' && !gg[2]) {
+        let body; try { body = await readJson(req); } catch { send(res, 400, { error: 'bad json' }); return true; }
+        const out = await runWithDb((db) => grokGhl.call(db, body || {}));
+        send(res, out.status, out.body); return true;
+      }
+    } catch (e) { console.error('[grok ghl]', e.message); send(res, 500, { error: String(e.message).slice(0, 300) }); return true; }
+    res.writeHead(405); res.end(); return true;
   }
   const g = /^\/grok\/([^/]+)(?:\/task\/(\d+)\/(done|cant))?\/?$/.exec(url.pathname);
   if (!g) return false;
@@ -216,6 +237,22 @@ function createServer({ runWithDb = withDb } = {}) {
       } catch (e) {
         console.error('[scan page]', e.message);
         res.writeHead(500, { 'Content-Type': 'text/plain' }); return res.end('Something went wrong loading this scan.');
+      }
+    }
+    // Grok's "Blitz Barrier Bot" connector (code/shared/mcp.js).
+    if (/^\/mcp\/?(\?.*)?$/.test(req.url || '')) {
+      if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); return res.end(); }
+      if (!mcp.keyOk(req.headers.authorization)) return send(res, 401, { error: 'unauthorized' });
+      let body;
+      try { body = await readJson(req); } catch { return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
+      try {
+        const out = await runWithDb((db) => mcp.handleHttp(db, body));
+        if (!out) return send(res, 503, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'no database configured' } });
+        if (out.status === 202) { res.writeHead(202); return res.end(); }
+        return send(res, 200, out.body);
+      } catch (e) {
+        console.error('[mcp]', e.message);
+        return send(res, 500, { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal error' } });
       }
     }
     // A client's private dashboard, and previews of pages written for them.

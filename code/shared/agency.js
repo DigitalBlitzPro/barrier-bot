@@ -15,6 +15,13 @@ const SCOPES = [
   'socialplanner/post.write', 'socialplanner/post.readonly', 'socialplanner/account.readonly', 'socialplanner/oauth.readonly', 'socialplanner/oauth.write',
   'blogs/post.write', 'blogs/post-update.write', 'blogs/check-slug.readonly', 'blogs/category.readonly', 'blogs/author.readonly', 'blogs/list.readonly',
   'workflows.readonly', 'locations/customValues.readonly', 'locations/customValues.write',
+  // Added Dec 9 for Grok's connector (code/shared/mcp.js). Must match the app's scopes in the Marketplace.
+  'workflows.write', 'workflows.publish', 'workflows.logs', 'locations/tags.readonly', 'locations/tags.write',
+  'opportunities.readonly', 'opportunities.write', 'calendars.readonly', 'calendars.write', 'calendars/events.readonly', 'calendars/events.write',
+  'conversations.readonly', 'conversations.write', 'conversations/message.readonly', 'conversations/message.write',
+  'forms.readonly', 'forms.write', 'surveys.readonly', 'medias.readonly', 'medias.write', 'links.readonly', 'links.write',
+  'emails/builder.readonly', 'emails/builder.write', 'funnels/funnel.readonly', 'funnels/page.readonly', 'funnels/redirect.readonly', 'funnels/redirect.write',
+  'locations/templates.readonly', 'locations/tasks.readonly', 'businesses.readonly', 'businesses.write',
 ];
 
 const publicUrl = () => (process.env.BARRIER_PUBLIC_URL || 'https://barrier-bot-production.up.railway.app').replace(/\/$/, '');
