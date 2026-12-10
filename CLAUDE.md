@@ -13,7 +13,7 @@ Read first: `STATUS.md`, then `DECISIONS.md`, then `README.md`.
 - State a rule once, in `DECISIONS.md`, and point to it.
 - Push to `main` only after `npm test` passes. No pull requests unless asked.
 - GHL changes are made by Claude in the browser while Kenny is signed in (decided Nov 27). Workflows stay Draft; Kenny publishes.
-  Live (published) workflows are fixed as Draft copies that Kenny swaps in. Never edit Kenny's pre-existing non-BARRIER items.
+  Fixes to live (published) workflows are made in place, with no Draft copies (Kenny, Dec 10). Never edit Kenny's pre-existing non-BARRIER items.
   Follow-up waits: Mon-Fri 9-6 contact timezone, set on each wait (not workflow-wide). Alerts go to Slack only:
   #barrier-prospects, #barrier-onboarding, #barrier-client-management. No alert texts to Kenny.
 
