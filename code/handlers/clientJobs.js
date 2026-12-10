@@ -1,4 +1,4 @@
-// Onboarding and review-engine jobs: start_month1, access_check, create_subaccount, software_test, software_sync,
+// Onboarding and review-engine jobs: start_month1, access_check, create_subaccount, template_values, software_test, software_sync,
 // review_done, review_do_not_ask, review_approval, photo_intake. Rules: DECISIONS.md (Onboarding, Review engine).
 
 const { loadClient, ensureDashToken, dashLink } = require('./measureJobs');
@@ -71,7 +71,35 @@ async function createSubaccount({ db, job, deps = {} }) {
 3. Click Done. Error the bot saw: ${String(e.message).slice(0, 150)}`, dedupeKey: `${c.id}:app_install` });
   }
   await addTask(db, { clientId: c.id, kind: 'gbp_connect', title: `${c.company}: connect Google Business Profile`, instructions: GBP_CONNECT(c), dedupeKey: `${c.id}:gbp_connect` });
+  await enqueueOnce(db, { type: 'template_values', clientId: c.id, dedupeKey: `${c.id}:template_values` });
   return { locationId };
+}
+
+const reviewLink = (placeId) => (placeId ? `https://search.google.com/local/writereview?placeid=${encodeURIComponent(placeId)}` : null);
+
+// After the sub-account exists: fill the template's custom values its workflows use (company name in texts, owner
+// alerts, bot calls, review link). Retries daily (NeedsSetup) until the bot can reach the sub-account.
+// Anything the bot doesn't know goes to Grok as one task. Rules: DECISIONS.md (Client sub-account).
+async function templateValues({ db, job, deps = {} }) {
+  const c = await loadClient(db, job.client_id);
+  const sub = deps.sub || await SubGhl.forClient(c, { fetchImpl: deps.fetchImpl, db });
+  const secret = (deps.env || process.env).BARRIER_WEBHOOK_SECRET || '';
+  if (secret.length < 24) throw new NeedsSetup('BARRIER_WEBHOOK_SECRET is not set in Railway, so the sub-account\'s Bot URL can\'t be filled.');
+  const base = ((deps.env || process.env).BARRIER_PUBLIC_URL || 'https://barrier-bot-production.up.railway.app').replace(/\/$/, '');
+  const snap = (await db.query(`select data from barrier.snapshots where client_id = $1 and data->'business'->>'placeId' is not null order by created_at desc limit 1`, [c.id])).rows[0];
+  const out = await sub.fillCustomValues({
+    'Company Name': c.company,
+    'Owner Mobile': c.phone || null,
+    'Bot URL': `${base}/hook/${secret}`,
+    'Google Review Link': reviewLink(snap && snap.data.business.placeId),
+  });
+  if (out.missing.length) {
+    await addTask(db, { clientId: c.id, kind: 'template_values', title: `${c.company}: fill ${out.missing.join(', ')}`, dedupeKey: `${c.id}:template_values`,
+      instructions: `The bot couldn't find these for ${c.company}: ${out.missing.join(', ')}.
+In GoHighLevel, switch to the sub-account "${c.company}" and go to Settings > Custom Values.
+${out.missing.includes('Owner Mobile') ? '- Owner Mobile: the owner\'s cell number, from the onboarding form or the kickoff call. Owner alerts (new leads, missed calls, reviews) text this number.\n' : ''}${out.missing.includes('Google Review Link') ? '- Google Review Link: open their Google Business Profile, click "Ask for reviews" (or "Get more reviews"), copy the link and paste it here.\n' : ''}Save, then click Done here.` });
+  }
+  return out;
 }
 
 // C12: test the job software key, then tell GHL (Software Status) so C10/C11 can text the client.
@@ -204,4 +232,4 @@ async function referral({ db, job, deps = {} }) {
   return { referrer: who ? who.id : null, given: ref };
 }
 
-module.exports = { referral, startMonth1, accessCheck, createSubaccount, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };
+module.exports = { referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };

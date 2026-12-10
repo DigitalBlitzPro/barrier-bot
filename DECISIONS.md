@@ -154,3 +154,10 @@ The one place for every rule. Newest decisions win; date each one.
 - The app's scopes in the Marketplace must match `SCOPES` in code/shared/agency.js. New scopes only reach the token after a
   re-install on the agency (Marketplace Install link, or /oauth/app/start?version_id=<app id>).
 - The workflow API is a GHL private beta: only sub-accounts HighLevel enabled accept it (else 403 WORKFLOW_API_NOT_ENABLED_FOR_LOCATION).
+
+## Client sub-account (Dec 10)
+- After the bot makes a client's sub-account, job `template_values` fills the template's custom values its workflows use:
+  Company Name (company), Owner Mobile (the phone on the purchase contact), Bot URL (`<public url>/hook/<webhook secret>`),
+  Google Review Link (`search.google.com/local/writereview?placeid=` from the baseline's Maps listing).
+- It fills blank values only; a value set by hand is never overwritten. What the bot can't find goes to Grok as one task.
+- Review asks read the location-wide Google Review Link, not a per-contact field (the bot never fills one per contact).

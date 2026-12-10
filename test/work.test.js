@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { buildReport, monthlyReport } = require('../code/handlers/monthlyReport');
 const { monthlyWork, postTimes } = require('../code/handlers/monthlyWork');
-const { softwareSync, photoIntake, createSubaccount } = require('../code/handlers/clientJobs');
+const { softwareSync, photoIntake, createSubaccount, templateValues, reviewLink } = require('../code/handlers/clientJobs');
 const { renderDash, renderWork } = require('../code/dashPage');
 const { sanitizeHtml } = require('../code/shared/writer');
 const { NeedsSetup } = require('../code/shared/queue');
@@ -317,4 +317,63 @@ test('going live gives Grok the month-1 setup tasks, including the audit fixes',
   assert.deepEqual(t.map((x) => x.kind), ['m1_listings', 'm1_bing', 'm1_apple', 'm1_chatgpt', 'm1_site_fixes']);
   assert.match(t[4].instructions, /Add your phone number as text/);
   assert.equal(month1Tasks({ company: 'X' }).length, 4);
+});
+
+test('sub-account creation queues the template values job', async () => {
+  const calls = [];
+  const db = { async query(sql, p) { calls.push([sql, p]); if (/from barrier.clients/.test(sql)) return { rows: [{ id: 1, company: 'X' }] };
+    if (/insert into barrier.grok_tasks|insert into barrier.jobs/.test(sql)) return { rows: [{ id: 5 }] }; return { rows: [] }; } };
+  await createSubaccount({ db, job: { client_id: 1 }, deps: { createLocation: async () => 'locNEW123456', locationToken: async () => 'tok', notify: async () => {} } });
+  assert.ok(calls.some(([s, p]) => /insert into barrier.jobs/.test(s) && p[0] === 'template_values'));
+});
+
+// A fake sub-account: the template's 4 values, one already set by hand.
+function fakeSub(values) {
+  const puts = [];
+  const sub = new (require('../code/shared/subGhl').SubGhl)({ locationId: 'loc1', token: 't', fetchImpl: async (url, o) => {
+    if (o.method === 'GET') return { ok: true, status: 200, text: async () => JSON.stringify({ customValues: values }) };
+    puts.push([url, JSON.parse(o.body)]);
+    return { ok: true, status: 200, text: async () => '{}' };
+  } });
+  return { sub, puts };
+}
+const TEMPLATE_VALUES = () => [
+  { id: 'v1', name: 'Company Name', fieldKey: '{{ custom_values.company_name }}', value: '' },
+  { id: 'v2', name: 'Owner Mobile', fieldKey: '{{ custom_values.owner_mobile }}', value: '' },
+  { id: 'v3', name: 'Bot URL', fieldKey: '{{ custom_values.bot_url }}', value: '' },
+  { id: 'v4', name: 'Google Review Link', fieldKey: '{{ custom_values.google_review_link }}', value: 'https://g.page/r/handset' },
+];
+
+test('template values: fills blanks only, builds the bot URL and review link, never overwrites', async () => {
+  const { sub, puts } = fakeSub(TEMPLATE_VALUES());
+  const tasks = [];
+  const db = { async query(sql, p) {
+    if (/from barrier.clients/.test(sql)) return { rows: [{ id: 1, company: 'Bug Busters', phone: '+16165551234' }] };
+    if (/from barrier.snapshots/.test(sql)) return { rows: [{ data: { business: { placeId: 'ChIJabc' } } }] };
+    if (/grok_tasks/.test(sql)) tasks.push(p);
+    return { rows: [] };
+  } };
+  const env = { BARRIER_WEBHOOK_SECRET: 's'.repeat(30), BARRIER_PUBLIC_URL: 'https://bot.example.com/' };
+  const out = await templateValues({ db, job: { client_id: 1 }, deps: { sub, env } });
+  assert.deepEqual(out, { set: ['Company Name', 'Owner Mobile', 'Bot URL'], missing: [] });
+  assert.deepEqual(puts.map(([u, b]) => [u.split('/').pop(), b.value]),
+    [['v1', 'Bug Busters'], ['v2', '+16165551234'], ['v3', `https://bot.example.com/hook/${'s'.repeat(30)}`]]);
+  assert.equal(tasks.length, 0);
+  assert.equal(reviewLink('ChIJabc'), 'https://search.google.com/local/writereview?placeid=ChIJabc');
+});
+
+test('template values: what the bot does not know goes to one Grok task; no secret means wait', async () => {
+  const vals = TEMPLATE_VALUES(); vals[3].value = '';
+  const { sub } = fakeSub(vals);
+  const tasks = [];
+  const db = { async query(sql, p) {
+    if (/from barrier.clients/.test(sql)) return { rows: [{ id: 1, company: 'Bug Busters', phone: null }] };
+    if (/grok_tasks/.test(sql)) { tasks.push(p); return { rows: [{ id: 9 }] }; }
+    return { rows: [] };
+  } };
+  const out = await templateValues({ db, job: { client_id: 1 }, deps: { sub, env: { BARRIER_WEBHOOK_SECRET: 's'.repeat(30) } } });
+  assert.deepEqual(out.missing, ['Owner Mobile', 'Google Review Link']);
+  assert.equal(tasks.length, 1);
+  assert.match(tasks[0][3], /Owner Mobile[\s\S]*Google Review Link/);
+  await assert.rejects(templateValues({ db, job: { client_id: 1 }, deps: { sub, env: {} } }), NeedsSetup);
 });

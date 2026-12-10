@@ -46,7 +46,7 @@ async function locate(dfs, { company, city, website, saved }) {
   }
   const state = saved?.state || own?.address_info?.region || (found.items || []).map((i) => i.address_info?.region).find(Boolean) || null;
   const business = {
-    name: own?.title || company, cid: own?.cid || saved?.cid || null, domain: own?.domain || website || null,
+    name: own?.title || company, cid: own?.cid || saved?.cid || null, placeId: own?.place_id || saved?.placeId || null, domain: own?.domain || website || null,
     rating: own?.rating?.value ?? null, reviews: own?.rating?.votes_count ?? null, onMaps: !!own,
     category: own?.category || null, address: own?.address || null, phone: own?.phone || null,
   };

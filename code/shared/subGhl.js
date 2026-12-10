@@ -71,6 +71,25 @@ class SubGhl {
     return r.contact?.id || r.id || null;
   }
 
+  // The template's location-wide values ({{custom_values.company_name}} etc.). Fills only blank ones, so a value
+  // someone set by hand is never overwritten. Returns { set: [...names], missing: [...names that exist but stayed blank] }.
+  async fillCustomValues(values) {
+    const r = await this.call('GET', `/locations/${this.locationId}/customValues`);
+    const list = r.customValues || [];
+    const keyOf = (v) => String(v.fieldKey || '').replace(/[{}\s]/g, '').replace(/^custom_values\./, '');
+    const set = [], missing = [];
+    for (const [name, value] of Object.entries(values)) {
+      const key = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
+      const cur = list.find((v) => keyOf(v) === key) || list.find((v) => String(v.name).trim().toLowerCase() === name.trim().toLowerCase());
+      if (!cur) throw new Error(`custom value "${name}" is missing from the sub-account (the BARRIER Template snapshot should have it)`);
+      if (String(cur.value || '').trim()) continue;
+      if (!value) { missing.push(name); continue; }
+      await this.call('PUT', `/locations/${this.locationId}/customValues/${cur.id}`, { name: cur.name, value });
+      set.push(name);
+    }
+    return { set, missing };
+  }
+
   async schedulePost({ accountId, text, imageUrl, when, phone }) {
     const media = imageUrl ? [{ url: imageUrl, type: /\.png(\?|$)/i.test(imageUrl) ? 'image/png' : 'image/jpeg' }] : [];
     const r = await this.call('POST', `/social-media-posting/${this.locationId}/posts`, {

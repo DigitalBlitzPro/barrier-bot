@@ -23,6 +23,7 @@ module.exports = {
   start_month1: jobs.startMonth1,
   access_check: jobs.accessCheck,
   create_subaccount: jobs.createSubaccount,
+  template_values: jobs.templateValues,
   software_test: jobs.softwareTest,
   software_sync: jobs.softwareSync,
   review_done: jobs.reviewDone,
