@@ -78,7 +78,7 @@ The one place for every rule. Newest decisions win; date each one.
 - Pages go straight to the site through an API where one exists (WordPress via Application Password, GitHub-hosted sites we build).
   Every other platform (Wix, Squarespace, GHL sites, Shopify): Grok publishes from a monthly task with the text ready.
 - New sites we build: GitHub repo deployed on a static host, so the bot publishes pages itself and pages load fast.
-- Subject lines: S1/S2 nurture emails lowercase (read like a personal note); everything else capitalizes the first word only.
+- Subject lines: every email, nurture included, capitalizes the first word only (sentence case). Kenny switched the S1/S2 nurture from lowercase on Dec 10.
 
 ## Pages (Dec 2)
 - Each month: 2 city-specific service pages ("Rodent Control in Kentwood, MI") and 1 homeowner-question article.
