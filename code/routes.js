@@ -69,6 +69,8 @@ function planFromTags(body) {
   return 'standard';
 }
 
+const KPI_EVENTS = new Set(['form_lead', 'chat_lead', 'facebook_lead', 'instagram_lead', 'inbound_call', 'review']);
+
 // path -> async (ctx) => result. ctx: { db, body, parsed, eventId }
 const ROUTES = {
   // S4: a prospect asked for a Territory Scan.
@@ -187,6 +189,15 @@ const ROUTES = {
     await enqueue(db, { type: 'review_do_not_ask', eventId, dedupeKey: `${parsed.locationId}:${eventId}` });
     return {};
   },
+  // Lead tracking (template workflow "A2 Lead Tracking to Bot"): one call per new lead, inbound call or review.
+  // The event row itself is the record (path 'kpi/event', the sub-account's location id, customData.event);
+  // reports and the first-win check count from barrier.events. Rules: DECISIONS.md (Client sub-account).
+  'kpi/event': async ({ parsed }) => {
+    const ev = String((parsed.raw && parsed.raw.event) || '').trim();
+    if (!KPI_EVENTS.has(ev)) return { ignored: `unknown event "${ev.slice(0, 40)}"` };
+    if (!parsed.locationId) return { ignored: 'no location id' };
+    return { event: ev };
+  },
   photo: async ({ db, eventId }) => {
     await enqueue(db, { type: 'photo_intake', eventId, dedupeKey: String(eventId) });
     return {};
@@ -222,11 +233,11 @@ async function handle(db, path, body) {
   const original = body;
   body = redact(body);
   const parsed = parseGhlWebhook(body);
-  const needsContact = !['photo', 'review/do-not-ask'].includes(path);
+  const needsContact = !['photo', 'review/do-not-ask', 'kpi/event'].includes(path);
   if (needsContact && !parsed.contactId) return { status: 400, body: { error: 'no contact_id' } };
   const eventId = await saveEvent(db, path, parsed.contactId, parsed.locationId, body);
   const result = await route({ db, body, parsed, eventId, original });
   return { status: 200, body: { ok: true, eventId, ...result } };
 }
 
-module.exports = { fillRegisteredCity, isPaying, handle, ROUTES, upsertClient, planFromTags, redact };
+module.exports = { KPI_EVENTS, fillRegisteredCity, isPaying, handle, ROUTES, upsertClient, planFromTags, redact };

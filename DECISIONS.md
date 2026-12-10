@@ -161,3 +161,7 @@ The one place for every rule. Newest decisions win; date each one.
   Google Review Link (`search.google.com/local/writereview?placeid=` from the baseline's Maps listing).
 - It fills blank values only; a value set by hand is never overwritten. What the bot can't find goes to Grok as one task.
 - Review asks read the location-wide Google Review Link, not a per-contact field (the bot never fills one per contact).
+- Lead tracking: the template's "A2 Lead Tracking to Bot" posts `{{custom_values.bot_url}}/kpi/event` with customData
+  `event` = form_lead, chat_lead, facebook_lead, instagram_lead, inbound_call or review. It fires on the lead tags (once per real
+  lead, after the spam check), not on every message. The saved row in `barrier.events` is the record. The bot, not GHL,
+  decides a client's first win.

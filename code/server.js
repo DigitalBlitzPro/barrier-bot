@@ -79,6 +79,7 @@ const WORKFLOW_PATHS = [
   [/negative review/i, 'review/approval'],
   [/do not ask/i, 'review/do-not-ask'],
   [/tech photo/i, 'photo'],
+  [/lead tracking/i, 'kpi/event'],
 ];
 function pathFromWorkflow(body) {
   const name = String((body && body.workflow && body.workflow.name) || (body && body.customData && body.customData.workflow) || '');

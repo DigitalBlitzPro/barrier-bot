@@ -44,5 +44,5 @@ See `SETUP.md`.
 - Not yet verified end to end: no ghl_request has run against a real sub-account (needs the key, which Claude doesn't hold).
 
 ## Client sub-account values (Dec 10)
-- `template_values` job built, offline tests only: fills Company Name, Owner Mobile, Bot URL, Google Review Link in a new
+- `kpi/event` route (lead tracking) and `template_values` job built, offline tests only: fills Company Name, Owner Mobile, Bot URL, Google Review Link in a new
   client sub-account. Not run live yet (no real client sub-account has been made). Baselines now keep the Maps `place_id`.

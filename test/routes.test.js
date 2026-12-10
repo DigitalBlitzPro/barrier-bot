@@ -87,3 +87,17 @@ test('only standard and Barrier fields are kept from a GHL body', async () => {
   assert.equal(saved.customData.city, 'Gig Harbor');
   assert.equal(saved['Front Of Drivers License'], undefined);
 });
+
+test('kpi/event keeps known lead events from a client sub-account and ignores the rest', async () => {
+  const db = fakeDb();
+  const ok = await handle(db, 'kpi/event', { location: { id: 'locA' }, customData: { event: 'form_lead', contact_id: 'c9' } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.event, 'form_lead');
+  assert.match(db.calls[0].sql, /insert into barrier.events/);
+  assert.equal(db.calls[0].params[0], 'kpi/event');
+  assert.equal(db.calls.length, 1); // the saved event is the record; no job
+  const review = await handle(fakeDb(), 'kpi/event', { location: { id: 'locA' }, customData: { event: 'review' } }); // reviews can come without a contact
+  assert.equal(review.body.event, 'review');
+  const bad = await handle(fakeDb(), 'kpi/event', { location: { id: 'locA' }, customData: { event: 'drop table' } });
+  assert.match(bad.body.ignored, /unknown event/);
+});
