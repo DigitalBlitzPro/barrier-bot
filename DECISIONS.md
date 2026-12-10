@@ -165,3 +165,6 @@ The one place for every rule. Newest decisions win; date each one.
   `event` = form_lead, chat_lead, facebook_lead, instagram_lead, inbound_call or review. It fires on the lead tags (once per real
   lead, after the spam check), not on every message. The saved row in `barrier.events` is the record. The bot, not GHL,
   decides a client's first win.
+- Booked leads: every software sync (2 hours), a lead from the last 14 days (any `barrier-lead-*` tag) whose phone or email
+  is on a scheduled or finished job in FieldRoutes or GorillaDesk gets `barrier-booked`, which ends L1's follow-up texts.
+  L1 also stops on a reply, an opportunity moved to Booked/Won/Lost, or a GHL calendar booking (other software).

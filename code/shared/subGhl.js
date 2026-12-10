@@ -6,6 +6,8 @@ const { decrypt } = require('./secrets');
 const { NeedsSetup } = require('./queue');
 
 const BASE = 'https://services.leadconnectorhq.com';
+// Tags the template's lead workflows (L1, L3) add once per real lead.
+const LEAD_TAGS = ['barrier-lead-form', 'barrier-lead-chat', 'barrier-lead-fb', 'barrier-lead-ig'];
 
 class SubGhl {
   constructor({ locationId, token, fetchImpl = fetch }) {
@@ -71,6 +73,25 @@ class SubGhl {
     return r.contact?.id || r.id || null;
   }
 
+  // Recent leads (any lead tag, added in the last `days` days) that aren't marked booked yet. One search per tag.
+  async openLeads(days = 14, now = new Date()) {
+    const after = new Date(now.getTime() - days * 86400000).toISOString();
+    const out = new Map();
+    for (const tag of LEAD_TAGS) {
+      const r = await this.call('POST', '/contacts/search', { locationId: this.locationId, pageLimit: 100,
+        filters: [{ field: 'tags', operator: 'contains', value: [tag] }, { field: 'dateAdded', operator: 'range', value: { gt: after } }] });
+      for (const ct of r.contacts || []) {
+        const tags = (ct.tags || []).map((t) => String(t).toLowerCase());
+        if (!tags.includes('barrier-booked')) out.set(ct.id, { id: ct.id, phone: ct.phone || '', email: ct.email || '' });
+      }
+    }
+    return [...out.values()];
+  }
+
+  async addTags(contactId, tags) {
+    return this.call('POST', `/contacts/${contactId}/tags`, { tags });
+  }
+
   // The template's location-wide values ({{custom_values.company_name}} etc.). Fills only blank ones, so a value
   // someone set by hand is never overwritten. Returns { set: [...names], missing: [...names that exist but stayed blank] }.
   async fillCustomValues(values) {
@@ -101,4 +122,4 @@ class SubGhl {
   }
 }
 
-module.exports = { SubGhl };
+module.exports = { SubGhl, LEAD_TAGS };

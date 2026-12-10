@@ -133,9 +133,13 @@ test('software sync asks each finished job once and skips do-not-ask and reviewe
   };
   const fetchImpl = async (url) => ({ ok: true, status: 200, text: async () => JSON.stringify(responses[url.split('/api/')[1]]) });
   const upserts = [];
-  const sub = { async upsertContact(c) { upserts.push(c); return 'ct3'; } };
+  const tagged = [];
+  const sub = { async upsertContact(c) { upserts.push(c); return 'ct3'; },
+    async openLeads() { return [{ id: 'L1', phone: '+1 (555) 000-0003' }, { id: 'L2', phone: '5559999999' }]; },
+    async addTags(id, t) { tagged.push([id, t]); } };
   const out = await softwareSync({ db, job: { client_id: 5 }, deps: { fetchImpl, sub } });
-  assert.deepEqual(out, { found: 4, asked: 1, skipped: 3 });
+  assert.deepEqual(out, { found: 4, asked: 1, skipped: 3, booked: 1 });
+  assert.deepEqual(tagged, [['L1', ['barrier-booked']]]); // a lead whose job is done was booked too
   assert.equal(upserts[0].firstName, 'C');
   assert.deepEqual(upserts[0].tags, ['review-eligible']);
   assert.equal(inserted[0][3], 'Sam Tech');
@@ -376,4 +380,44 @@ test('template values: what the bot does not know goes to one Grok task; no secr
   assert.equal(tasks.length, 1);
   assert.match(tasks[0][3], /Owner Mobile[\s\S]*Google Review Link/);
   await assert.rejects(templateValues({ db, job: { client_id: 1 }, deps: { sub, env: {} } }), NeedsSetup);
+});
+
+test('booked: a recent lead on a scheduled job gets barrier-booked; a booking error never blocks review asks', async () => {
+  const client = { id: 5, company: 'X', ghl_location_id: 'loc1' };
+  const conn = { software: 'GorillaDesk', secret_enc: encrypt(JSON.stringify({ key: 'k' })) };
+  const db = { async query(sql) {
+    if (/from barrier.clients/.test(sql)) return { rows: [client] };
+    if (/from barrier.client_connections/.test(sql)) return { rows: [conn] };
+    return { rows: [] };
+  } };
+  const jobs = [
+    { id: 1, date: '2026-12-12', status: { label: 'Scheduled' }, customer: { phone: '616-555-0101' } },
+    { id: 2, date: '2026-12-12', status: { label: 'Cancelled' }, customer: { phone: '616-555-0102' } },
+    { id: 3, date: '2026-12-13', status: { label: 'Scheduled' }, customer: { email: 'Pat@Example.com' } },
+  ];
+  const fetchImpl = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ data: jobs, has_more: false }) });
+  const tagged = [];
+  const sub = { async upsertContact() { return 'x'; }, async addTags(id) { tagged.push(id); },
+    async openLeads() { return [{ id: 'A', phone: '6165550101' }, { id: 'B', phone: '6165550102' }, { id: 'C', email: 'pat@example.com' }]; } };
+  const out = await softwareSync({ db, job: { client_id: 5 }, deps: { fetchImpl, sub, now: new Date('2026-12-10T12:00:00Z') } });
+  assert.equal(out.booked, 2);
+  assert.deepEqual(tagged, ['A', 'C']); // B's job was cancelled
+  const broken = { ...sub, async openLeads() { throw new Error('search refused'); } };
+  const out2 = await softwareSync({ db, job: { client_id: 5 }, deps: { fetchImpl, sub: broken } });
+  assert.equal(out2.booked, 0);
+  assert.match(out2.bookedError, /search refused/);
+});
+
+test('open leads: one search per lead tag, recent only, already-booked and duplicates dropped', async () => {
+  const { SubGhl, LEAD_TAGS } = require('../code/shared/subGhl');
+  const bodies = [];
+  const fetchImpl = async (url, o) => { const b = JSON.parse(o.body); bodies.push(b);
+    const contacts = b.filters[0].value[0] === 'barrier-lead-form'
+      ? [{ id: 'a', phone: '1', tags: ['barrier-lead-form'] }, { id: 'b', tags: ['Barrier-Booked'] }]
+      : [{ id: 'a', phone: '1', tags: [] }];
+    return { ok: true, status: 200, text: async () => JSON.stringify({ contacts }) }; };
+  const leads = await new SubGhl({ locationId: 'loc1', token: 't', fetchImpl }).openLeads(14, new Date('2026-12-15T00:00:00Z'));
+  assert.deepEqual(leads.map((l) => l.id), ['a']);
+  assert.equal(bodies.length, LEAD_TAGS.length);
+  assert.equal(bodies[0].filters[1].value.gt, '2026-12-01T00:00:00.000Z');
 });

@@ -46,3 +46,6 @@ See `SETUP.md`.
 ## Client sub-account values (Dec 10)
 - `kpi/event` route (lead tracking) and `template_values` job built, offline tests only: fills Company Name, Owner Mobile, Bot URL, Google Review Link in a new
   client sub-account. Not run live yet (no real client sub-account has been made). Baselines now keep the Maps `place_id`.
+- Booked tag built, offline tests only: software sync tags recent leads found on the schedule `barrier-booked`.
+  To check on the first live run: GHL contact search filter shape (tags contains, dateAdded range), FieldRoutes
+  pending appointments (status 0 with a date filter), GorillaDesk job status labels for cancelled jobs.

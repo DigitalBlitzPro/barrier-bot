@@ -127,7 +127,8 @@ async function softwareTest({ db, job, deps = {} }) {
 }
 
 // Every 2 hours: finished jobs -> customers in the client's sub-account tagged review-eligible (the template's
-// Review Engine sends the asks). Skips customers who already left a review, asked not to be asked, or already got this job's ask.
+// Review Engine sends the asks), and recent leads now on the schedule -> barrier-booked. Review asks skip customers who
+// already left a review, asked not to be asked, or already got this job's ask.
 async function softwareSync({ db, job, deps = {} }) {
   const c = await loadClient(db, job.client_id);
   const conn = (await db.query(`select * from barrier.client_connections where client_id = $1 and status = 'connected'`, [c.id])).rows[0];
@@ -152,7 +153,27 @@ async function softwareSync({ db, job, deps = {} }) {
     doneJobs.add(j.jobId);
     asked++;
   }
-  return { found: jobs.length, asked, skipped };
+  // Booked: a recent lead whose phone or email is on a scheduled (or just-finished) job gets barrier-booked, which ends
+  // the template's L1 follow-up texts. A failure here never blocks the review asks above.
+  let booked = 0, bookedError = null;
+  try {
+    const now = deps.now || new Date();
+    const scheduled = await k.api.bookedJobs(new Date(now.getTime() - 86400000));
+    booked = await markBooked(sub, [...jobs, ...scheduled], now);
+  } catch (e) { bookedError = String(e.message).slice(0, 200); }
+  return { found: jobs.length, asked, skipped, booked, ...(bookedError ? { bookedError } : {}) };
+}
+
+async function markBooked(sub, jobs, now) {
+  const phones = new Set(jobs.map((j) => digits(j.phone)).filter((p) => p.length === 10));
+  const emails = new Set(jobs.map((j) => String(j.email || '').trim().toLowerCase()).filter(Boolean));
+  if (!phones.size && !emails.size) return 0;
+  let n = 0;
+  for (const lead of await sub.openLeads(14, now)) {
+    const p = digits(lead.phone); const e = String(lead.email || '').trim().toLowerCase();
+    if ((p.length === 10 && phones.has(p)) || (e && emails.has(e))) { await sub.addTags(lead.id, ['barrier-booked']); n++; }
+  }
+  return n;
 }
 
 // Events from client sub-accounts carry the sub-account's location id.
