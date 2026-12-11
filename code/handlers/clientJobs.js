@@ -317,6 +317,59 @@ async function reviewApproval({ db, job, deps = {} }) {
   return { client: c.id, rating };
 }
 
+// Tech review text (DECISIONS.md, Review engine): for software the bot can't read, a tech texts the client's GHL number
+// "R 616-555-0101 Jane" after a job. Each customer number becomes a review ask credited to that tech, and the tech gets a
+// short reply saying what happened. Pure parser first.
+const PHONE_RE = /(?:\+?1[\s.-]?)?\(?(\d{3})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})(?!\d)/g;
+function parseTechText(text) {
+  const body = String(text || '').trim();
+  if (!/^(r|review|rev)\b[\s:.-]*/i.test(body)) return { ok: false, reason: 'no R at the start' };
+  const rest = body.replace(/^(r|review|rev)\b[\s:.-]*/i, '');
+  const matches = [...rest.matchAll(PHONE_RE)];
+  const out = [];
+  matches.forEach((m, i) => {
+    const phone = `${m[1]}${m[2]}${m[3]}`;
+    const after = rest.slice(m.index + m[0].length, i + 1 < matches.length ? matches[i + 1].index : undefined);
+    const name = after.split(/\r?\n|[,;]/)[0].replace(/[^A-Za-z' -]/g, ' ').replace(/\s+/g, ' ').trim();
+    const [first, ...last] = name ? name.split(' ') : [];
+    if (!out.some((o) => o.phone === phone)) out.push({ phone, firstName: first || '', lastName: last.join(' ') });
+  });
+  return out.length ? { ok: true, customers: out.slice(0, 10) } : { ok: false, reason: 'no phone number' };
+}
+const pretty = (p) => `${p.slice(0, 3)}-${p.slice(3, 6)}-${p.slice(6)}`;
+
+async function techReview({ db, job, deps = {} }) {
+  const { c, parsed, pick, locationId } = await eventContext(db, job);
+  const tags = String(pick('tags') || '').toLowerCase();
+  if (tags && !tags.split(/\s*,\s*/).includes('barrier-tech')) return { client: c.id, asked: 0, reason: 'sender is not a tech' };
+  const tech = pick('tech', 'Tech Name', 'full_name', 'name') || null;
+  const sub = deps.sub || await SubGhl.forClient(c, { fetchImpl: deps.fetchImpl, db });
+  const reply = async (msg) => { if (parsed.contactId) await sub.sendSms(parsed.contactId, msg).catch((e) => console.error('[tech reply]', e.message)); };
+  const p = parseTechText(pick('message', 'message_body', 'body'));
+  if (!p.ok) {
+    await reply('Couldn\'t find a customer number. Text R, then their number and first name, like: R 616-555-0101 Jane');
+    return { client: c.id, asked: 0, reason: p.reason };
+  }
+  const seen = (await db.query(
+    `select kind, data->>'phone' as phone from barrier.review_events where client_id = $1 and (kind in ('done','do_not_ask') or (kind = 'asked' and at > now() - interval '30 days'))`, [c.id])).rows;
+  const why = new Map();
+  for (const s of seen) if (s.phone) why.set(s.phone, why.get(s.phone) === 'blocked' || s.kind !== 'asked' ? 'blocked' : 'recent');
+  const lines = []; let asked = 0;
+  const day = (deps.now || new Date()).toISOString().slice(0, 10);
+  for (const cu of p.customers) {
+    const w = why.get(cu.phone);
+    if (w) { lines.push(`${pretty(cu.phone)}: skipped (${w === 'blocked' ? 'already reviewed or asked us not to ask' : 'already asked this month'})`); continue; }
+    if (cu.phone === digits(pick('phone'))) { lines.push(`${pretty(cu.phone)}: skipped (that's your own number)`); continue; }
+    const contactId = await sub.upsertContact({ firstName: cu.firstName, lastName: cu.lastName, phone: cu.phone, tags: ['review-eligible'] });
+    await db.query(`insert into barrier.review_events (client_id, ghl_location_id, ghl_contact_id, tech, kind, data) values ($1, $2, $3, $4, 'asked', $5)`,
+      [c.id, locationId, contactId, tech, JSON.stringify({ jobId: `tech:${cu.phone}:${day}`, phone: cu.phone, via: 'tech_text' })]);
+    lines.push(`${pretty(cu.phone)}${cu.firstName ? ` (${cu.firstName})` : ''}: review request going out`);
+    asked++;
+  }
+  await reply(`Got it. ${lines.join('. ')}.`);
+  return { client: c.id, asked, skipped: p.customers.length - asked, tech };
+}
+
 // Tech photo form in the client sub-account -> photos for Google posts.
 async function photoIntake({ db, job }) {
   const { c, raw, pick, locationId } = await eventContext(db, job);
@@ -352,4 +405,4 @@ async function referral({ db, job, deps = {} }) {
   return { referrer: who ? who.id : null, given: ref };
 }
 
-module.exports = { reactivationList, reactivationBatch, nextBatch, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };
+module.exports = { techReview, parseTechText, reactivationList, reactivationBatch, nextBatch, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };

@@ -92,6 +92,11 @@ class SubGhl {
     return [...out.values()];
   }
 
+  // A text to one contact in this sub-account, from its own number.
+  async sendSms(contactId, message) {
+    return this.call('POST', '/conversations/messages', { type: 'SMS', contactId, message });
+  }
+
   // How many contacts carry ALL of these tags (e.g. barrier-reactivation + barrier-sms-opted-out).
   async countTagged(tags) {
     const r = await this.call('POST', '/contacts/search', { locationId: this.locationId, pageLimit: 1,

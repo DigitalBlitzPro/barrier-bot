@@ -567,3 +567,53 @@ test('month 1 start queues the reactivation list for a week later', async () => 
   assert.equal(r[2], '3:reactivation');
   assert.equal(r[3], '2026-12-17T00:00:00.000Z');
 });
+
+test('tech text: parses R + numbers + names, ignores anything else', () => {
+  const { parseTechText } = require('../code/handlers/clientJobs');
+  assert.deepEqual(parseTechText('R 616-555-0101 Jane').customers, [{ phone: '6165550101', firstName: 'Jane', lastName: '' }]);
+  assert.deepEqual(parseTechText('review (616) 555-0102 Bob Smith, 616.555.0103').customers.map((c) => [c.phone, c.firstName, c.lastName]),
+    [['6165550102', 'Bob', 'Smith'], ['6165550103', '', '']]);
+  assert.equal(parseTechText('r +1 616 555 0104').customers[0].phone, '6165550104');
+  assert.equal(parseTechText('Running late, 616-555-0101').ok, false); // must start with R
+  assert.equal(parseTechText('R tomorrow').reason, 'no phone number');
+});
+
+test('tech text: asks new customers once, credits the tech, skips blocked and recent, replies to the tech', async () => {
+  const { techReview } = require('../code/handlers/clientJobs');
+  const payload = { location: { id: 'loc1' }, contact_id: 'tech1', full_name: 'Sam Tech', phone: '+16165559999', tags: 'barrier-tech',
+    customData: { message: 'R 616-555-0101 Jane, 616-555-0102, 616-555-0103 Al, 616-555-9999' } };
+  const inserted = [];
+  const db = { async query(sql, p) {
+    if (/from barrier.events/.test(sql)) return { rows: [{ payload, ghl_location_id: 'loc1' }] };
+    if (/from barrier.clients where ghl_location_id/.test(sql)) return { rows: [{ id: 5, company: 'Bug Busters', ghl_location_id: 'loc1' }] };
+    if (/from barrier.review_events/.test(sql)) return { rows: [{ kind: 'do_not_ask', phone: '6165550102' }, { kind: 'asked', phone: '6165550103' }] };
+    if (/insert into barrier.review_events/.test(sql)) { inserted.push(p); return { rows: [] }; }
+    return { rows: [] };
+  } };
+  const ups = []; const sms = [];
+  const sub = { async upsertContact(c) { ups.push(c); return 'ct1'; }, async sendSms(id, m) { sms.push([id, m]); } };
+  const out = await techReview({ db, job: { event_id: 1 }, deps: { sub, now: new Date('2026-12-10T15:00:00Z') } });
+  assert.deepEqual(out, { client: 5, asked: 1, skipped: 3, tech: 'Sam Tech' });
+  assert.deepEqual(ups, [{ firstName: 'Jane', lastName: '', phone: '6165550101', tags: ['review-eligible'] }]);
+  assert.equal(inserted[0][3], 'Sam Tech');
+  assert.equal(JSON.parse(inserted[0][4]).jobId, 'tech:6165550101:2026-12-10');
+  assert.equal(sms[0][0], 'tech1');
+  assert.match(sms[0][1], /616-555-0101 \(Jane\): review request going out\. 616-555-0102: skipped \(already reviewed or asked us not to ask\)\. 616-555-0103: skipped \(already asked this month\)\. 616-555-9999: skipped \(that's your own number\)/);
+});
+
+test('tech text: a non-tech sender is ignored; no number gets a how-to reply', async () => {
+  const { techReview } = require('../code/handlers/clientJobs');
+  const mk = (payload) => ({ async query(sql) {
+    if (/from barrier.events/.test(sql)) return { rows: [{ payload, ghl_location_id: 'loc1' }] };
+    if (/from barrier.clients where ghl_location_id/.test(sql)) return { rows: [{ id: 5, company: 'X', ghl_location_id: 'loc1' }] };
+    return { rows: [] };
+  } });
+  const sms = [];
+  const sub = { async upsertContact() { throw new Error('should not ask'); }, async sendSms(id, m) { sms.push(m); } };
+  const customer = await techReview({ db: mk({ location: { id: 'loc1' }, contact_id: 'c', tags: 'review-eligible', customData: { message: 'R 616-555-0101' } }), job: { event_id: 1 }, deps: { sub } });
+  assert.equal(customer.reason, 'sender is not a tech');
+  assert.equal(sms.length, 0);
+  const noNum = await techReview({ db: mk({ location: { id: 'loc1' }, contact_id: 't', tags: 'barrier-tech', customData: { message: 'R done at the Smiths' } }), job: { event_id: 1 }, deps: { sub } });
+  assert.equal(noNum.asked, 0);
+  assert.match(sms[0], /R 616-555-0101 Jane/);
+});

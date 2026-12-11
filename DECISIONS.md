@@ -61,7 +61,12 @@ The one place for every rule. Newest decisions win; date each one.
 ## Review engine (Nov 28)
 - Finished jobs from FieldRoutes or GorillaDesk become contacts in the client's sub-account with tag `review-eligible`;
   the template's Review Engine asks. A customer who reviewed or said "do not ask" is never asked again; one ask per job.
-- Jobber clients use Jobber's own review link (Software Status "Jobber Link"). Other software: not automatic yet.
+- Jobber clients use Jobber's own review link (Software Status "Jobber Link") until the Jobber connector is built.
+- Software plan (Kenny, Dec 10): connectors for FieldRoutes/PestRoutes and GorillaDesk (built), then Jobber, Briostack, and
+  Housecall Pro via GHL's own trigger. PestPac, ServSuite and ServiceTitan only for a client big enough to justify their fees.
+- Any software (Dec 10): a tech (contact tagged `barrier-tech`) texts the client's GHL number "R <customer number> <first
+  name>" (several numbers allowed). The template's "R6 Tech Review Text" sends it to `tech-review`; each new number becomes a
+  `review-eligible` customer credited to that tech, and the tech gets a reply. Skips: reviewed, do-not-ask, asked in 30 days.
 - Tech credit: a review is credited to the tech on the job that triggered the ask. Leaderboard on the dashboard.
 - Template webhooks send `customData`: tech, rating, review_text, reviewer, photo_url, note.
 

@@ -32,6 +32,7 @@ module.exports = {
   review_do_not_ask: jobs.reviewDoNotAsk,
   review_approval: jobs.reviewApproval,
   photo_intake: jobs.photoIntake,
+  tech_review: jobs.techReview,
   referral: jobs.referral,
   founding_check: foundingCheck,
   founding_ask: foundingAsk,

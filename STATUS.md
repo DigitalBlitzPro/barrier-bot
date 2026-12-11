@@ -53,3 +53,5 @@ See `SETUP.md`.
   `reactivation_batch` (25 -> 50 -> 100, pauses on opt-outs). Migration barrier_reactivation applied Dec 10. GHL contact search `total` for the opt-out count is unverified. To check on the first live
   run: FieldRoutes `appointment/search` returning appointmentIDs and `appointment/get` in batches of 1,000; GorillaDesk paging
   over several years of jobs; P1 must be published in the client's sub-account before the tags land (tag triggers don't fire later).
+- Tech review text built, offline tests only: route `tech-review`, job `tech_review`, replies via GHL conversations (SMS).
+  Waiting on Grok's template workflow R6. Sending texts through the conversations API is unverified.

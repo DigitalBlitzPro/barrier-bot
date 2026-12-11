@@ -198,6 +198,11 @@ const ROUTES = {
     if (!parsed.locationId) return { ignored: 'no location id' };
     return { event: ev };
   },
+  // Template workflow "R6 Tech Review Text": a tech texted R + a customer's number.
+  'tech-review': async ({ db, parsed, eventId }) => {
+    await enqueue(db, { type: 'tech_review', eventId, dedupeKey: `${parsed.locationId}:${eventId}` });
+    return {};
+  },
   photo: async ({ db, eventId }) => {
     await enqueue(db, { type: 'photo_intake', eventId, dedupeKey: String(eventId) });
     return {};
