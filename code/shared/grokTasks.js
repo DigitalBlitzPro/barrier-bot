@@ -87,6 +87,11 @@ function month1Tasks(c, fixes = []) {
     { kind: 'm1_bing', title: `${c.company}: Bing Places profile`, instructions: `As contact@digitalblitzpro.com, go to bingplaces.com > Import from Google Business Profile, pick ${who}, and submit. Use the same details as Google:\n${nap}\nIf Bing asks for a verification code sent to the business, mark "Can't do" with "needs client code"; the bot will tell Kenny.` },
     { kind: 'm1_apple', title: `${c.company}: Apple Business Connect`, instructions: `Go to businessconnect.apple.com, sign in with Digital Blitz's Apple ID, add ${who} with the same details as Google:\n${nap}\nApple verifies by phone call or document. If it needs the owner, mark "Can't do" with "needs client verification".` },
     { kind: 'm1_chatgpt', title: `${c.company}: ChatGPT business profile`, instructions: `The client was asked during access to claim their ChatGPT business profile and add contact@digitalblitzpro.com as a teammate. In Gmail, accept that invite, then check the profile shows the same details as Google:\n${nap}\nNo invite yet: mark "Can't do: no ChatGPT invite yet".` },
+    { kind: 'm1_techs', title: `${c.company}: add their techs`, instructions: `Techs text the client's GHL number to send job photos and to start review requests ("R 616-555-0101 Jane"). The bot only listens to contacts tagged barrier-tech.
+1. Get the list of techs (first and last name, cell number) from the kickoff call notes, or email the client (copy Kenny) for it.
+2. In ${who}'s GHL sub-account, add each tech as a contact with their cell number and the tag barrier-tech.
+3. Send the client this to forward to their techs: "After each job, text this number R, the customer's number and first name, like: R 616-555-0101 Jane. You'll get credit on the review leaderboard when they leave a review. You can also text job photos here."
+4. Click Done.` },
   ];
   if (fixes.length) list.push({ kind: 'm1_site_fixes', title: `${c.company}: website fixes from the first audit`, instructions: `Signed in to ${c.website || 'their site'} as contact@digitalblitzpro.com, fix these from the baseline audit:\n${fixes.map((f) => `- ${f}`).join('\n')}\nSkip anything that needs the client (like a missing phone number you can't confirm) and say so in a "Can't do" note.` });
   return list;
