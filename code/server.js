@@ -262,6 +262,10 @@ function createServer({ runWithDb = withDb } = {}) {
     }
     // A client's private dashboard, and previews of pages written for them.
     if (/^\/(oauth|grok)\//.test(req.url || '') && await ownerRoutes(req, res, runWithDb)) return;
+    if (req.method === 'GET' && /^\/dash\/example\/?(\?.*)?$/.test(req.url || '')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=600', 'X-Robots-Tag': 'noindex' });
+      return res.end(require('./exampleDash').renderExampleDash());
+    }
     const dashMatch = req.method === 'GET' && /^\/(dash|work)\/([A-Za-z0-9_-]{10,40})\/?(?:\?.*)?$/.exec(req.url || '');
     if (dashMatch) {
       try {

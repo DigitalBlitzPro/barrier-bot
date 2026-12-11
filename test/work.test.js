@@ -695,3 +695,15 @@ test('fillCustomValues: a forced value is rewritten when it differs; others are 
   assert.deepEqual(out.set, ['Past Customer Offer']);
   assert.deepEqual(puts.map(([u, b]) => [u.split('/').pop(), b.value]), [['v5', 'none']]);
 });
+
+test('example dashboard: made-up company, banner, the website example map (2 then 13 top-3 spots), no client data', () => {
+  const { renderExampleDash, exampleView } = require('../code/exampleDash');
+  const v = exampleView(new Date('2026-12-11T12:00:00Z'));
+  assert.equal(v.baseline.data.points.filter((p) => p.rank && p.rank <= 3).length, 2);
+  assert.equal(v.latest.data.points.filter((p) => p.rank && p.rank <= 3).length, 13);
+  const html = renderExampleDash(new Date('2026-12-11T12:00:00Z'));
+  assert.match(html, /Example report\./);
+  assert.match(html, /Riverbend Pest Control/);
+  assert.match(html, /This is an example with made-up numbers\./);
+  assert.doesNotMatch(html, /private to/);
+});

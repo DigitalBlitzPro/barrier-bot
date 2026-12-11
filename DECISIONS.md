@@ -204,3 +204,5 @@ The one place for every rule. Newest decisions win; date each one.
 - Example scan (Kenny, Dec 11): `/scan/<token>?example=1` shows a real scan to other prospects without the owner's name
   (the verdict is replaced) or their offer box; the button goes to the free Territory Scan form. The Territory Scan page links
   to JM Pest Control's scan this way.
+- Example report (Dec 11): `/dash/example` is the real client dashboard filled with made-up numbers for a made-up company
+  (Riverbend Pest Control), with an "Example report" banner. The website's monthly report page links to it. No client data.
