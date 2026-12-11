@@ -69,6 +69,7 @@ const WORKFLOW_PATHS = [
   [/\bC12\b|software connect/i, 'client/software'],
   [/sub-?account token/i, 'client/ghl-token'],
   [/website login/i, 'client/website-login'],
+  [/past customer upload|customer export/i, 'client/customer-export'],
   [/\bC1\b|purchase/i, 'client/create'],
   [/\bC3\b|onboarding submitted/i, 'client/update'],
   [/\bC5b\b|kickoff outcome/i, 'client/activate'],

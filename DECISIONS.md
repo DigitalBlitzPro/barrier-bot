@@ -175,7 +175,9 @@ The one place for every rule. Newest decisions win; date each one.
   L1 also stops on a reply, an opportunity moved to Booked/Won/Lost, or a GHL calendar booking (other software).
 - Past customers (Kenny, Dec 10): a residential customer with at least one finished job and none in the last 12 months.
   A week after month 1 starts, the bot reads them from FieldRoutes or GorillaDesk (up to 5 years back, at most 3,000).
-  Other software: a customer export from the client instead (not built yet). The same list gets the past-customer offer.
+  Other software: Grok sends the client the "Past Customer Upload" form (Digital Blitz account) for a CSV export with names,
+  phone, email and last service date; the bot reads it (`client/customer-export`), same 12-month rule. Excel files go back to
+  the client as "save as CSV". The same list gets the past-customer offer.
 - Before anything is sent, two gates: the client's past-customer offer is answered (onboarding form field
   "Barrier - Past Customer Offer", required; "none" = plain check-up reminder), and Grok confirms the sub-account's A2P brand
   and campaign are approved for marketing. Either missing: a Grok task, and nothing goes out.

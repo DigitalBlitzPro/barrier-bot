@@ -9,6 +9,7 @@ const { Ghl } = require('../shared/ghl');
 const { SubGhl } = require('../shared/subGhl');
 const { decrypt } = require('../shared/secrets');
 const { connectorFor } = require('../shared/software');
+const { pastFromCsv } = require('../shared/customerCsv');
 const { parseGhlWebhook } = require('../shared/ghlPayload');
 const agency = require('../shared/agency');
 const { addTask, GBP_CONNECT, websiteTask, month1Tasks } = require('../shared/grokTasks');
@@ -181,12 +182,8 @@ const A2P_TASK = (c) => `Before ${c.company}'s past customers get texts, check t
 2. The Brand and the Campaign must both show Approved, and the campaign's use case must allow marketing ("Marketing" or "Mixed").
 3. All good: click Done. Anything else (pending, rejected, customer care only, no registration): mark "Can't do" and say which.`;
 
-async function reactivationList({ db, job, deps = {} }) {
-  const c = await loadClient(db, job.client_id);
-  const conn = (await db.query(`select * from barrier.client_connections where client_id = $1 and status = 'connected'`, [c.id])).rows[0];
-  if (!conn) return { skipped: 'no connected job software' };
-  const k = connectorFor(conn.software, JSON.parse(decrypt(conn.secret_enc)), deps.fetchImpl);
-  if (!k.api) return { skipped: `${k.kind} can't be read` };
+// Both gates before anything is saved or sent: the offer is answered and Grok confirmed the texting registration.
+async function reactivationGates(db, c) {
   if (!c.past_customer_offer) {
     await addTask(db, { clientId: c.id, kind: 'past_offer', title: `${c.company}: get the past-customer offer`, dedupeKey: `${c.id}:past_offer`,
       instructions: `${c.company} didn't answer "Offer for past customers" on the onboarding form, so their past-customer texts can't start.
@@ -198,8 +195,9 @@ async function reactivationList({ db, job, deps = {} }) {
   const a2p = (await db.query(`select status, note from barrier.grok_tasks where dedupe_key = $1`, [`${c.id}:a2p`])).rows[0];
   if (!a2p) await addTask(db, { clientId: c.id, kind: 'a2p_check', title: `${c.company}: check texting registration (A2P)`, instructions: A2P_TASK(c), dedupeKey: `${c.id}:a2p` });
   if (!a2p || a2p.status !== 'done') throw new NeedsSetup(`${c.company}'s texting registration isn't confirmed yet${a2p && a2p.status === 'cant' ? ` (Grok: ${a2p.note || 'can\'t do'})` : ''}.`);
-  const now = deps.now || new Date();
-  const past = (await k.api.pastCustomers(new Date(now.getTime() - 365 * 86400000), now)).filter((p) => digits(p.phone).length === 10 || p.email);
+}
+
+async function startReactivation(db, c, past, { source, extra = '', notify = alert } = {}) {
   const list = past.slice(0, REACTIVATION_CAP);
   for (const p of list) {
     await db.query(`insert into barrier.reactivation (client_id, customer_id, first_name, last_name, phone, email, last_job_at)
@@ -208,9 +206,65 @@ async function reactivationList({ db, job, deps = {} }) {
   }
   await db.query(`update barrier.clients set reactivation = $2 where id = $1`, [c.id, JSON.stringify({ status: 'running', size: BATCH_STEPS[0], day: 0 })]);
   await enqueueOnce(db, { type: 'reactivation_batch', clientId: c.id, dedupeKey: `${c.id}:react:1` });
-  await (deps.notify || alert)('onboarding', `${c.company}: ${list.length} past customers (no job in 12 months) are lined up for reactivation`
-    + `${past.length > list.length ? ` (capped at ${REACTIVATION_CAP} of ${past.length})` : ''}. Starting at ${BATCH_STEPS[0]} a day and growing only while opt-outs stay low.`);
+  await notify('onboarding', `${c.company}: ${list.length} past customers (no job in 12 months, from ${source}) are lined up for reactivation`
+    + `${past.length > list.length ? ` (capped at ${REACTIVATION_CAP} of ${past.length})` : ''}. Starting at ${BATCH_STEPS[0]} a day and growing only while opt-outs stay low.${extra}`);
   return { found: past.length, saved: list.length };
+}
+
+const EXPORT_TASK = (c, software) => `${c.company} uses ${software || 'job software the bot can\'t read'}, so their past customers come from a customer export.
+1. Email the client (copy Kenny) the "Past Customer Upload" form link from the Digital Blitz GHL account. Ask for a CSV export of all customers with:
+   first and last name, mobile phone, email, and LAST SERVICE DATE. Residential and commercial in one file is fine. Most software has this under Reports or Customers > Export.
+   If their software only gives Excel (.xlsx), ask them to "Save As" CSV.
+2. Click Done once they've uploaded it. The bot reads it within a minute.`;
+
+async function reactivationList({ db, job, deps = {} }) {
+  const c = await loadClient(db, job.client_id);
+  const conn = (await db.query(`select * from barrier.client_connections where client_id = $1 and status = 'connected'`, [c.id])).rows[0];
+  const k = conn ? connectorFor(conn.software, JSON.parse(decrypt(conn.secret_enc)), deps.fetchImpl) : null;
+  if (!k || !k.api) {
+    await addTask(db, { clientId: c.id, kind: 'customer_export', title: `${c.company}: get their customer export`, instructions: EXPORT_TASK(c, c.job_software || (conn && conn.software)), dedupeKey: `${c.id}:customer_export` });
+    return { waiting: 'customer export (Grok has the task)' };
+  }
+  await reactivationGates(db, c);
+  const now = deps.now || new Date();
+  const past = (await k.api.pastCustomers(new Date(now.getTime() - 365 * 86400000), now)).filter((p) => digits(p.phone).length === 10 || p.email);
+  return startReactivation(db, c, past, { source: conn.software, notify: deps.notify || alert });
+}
+
+// The client uploaded their customer export (Digital Blitz account form "Past Customer Upload" -> client/customer-export).
+async function customerExport({ db, job, deps = {} }) {
+  const ev = (await db.query('select * from barrier.events where id = $1', [job.event_id])).rows[0];
+  if (!ev) throw new Error(`event ${job.event_id} not found`);
+  const c = (await db.query('select * from barrier.clients where ghl_contact_id = $1', [ev.ghl_contact_id])).rows[0];
+  if (!c) throw new Error(`no client for contact ${ev.ghl_contact_id}`);
+  const notify = deps.notify || alert;
+  const urls = []; const scan = (v) => {
+    if (Array.isArray(v)) return v.forEach(scan);
+    if (v && typeof v === 'object') return Object.values(v).forEach(scan);
+    for (const m of String(v || '').matchAll(/https:\/\/[^\s"',]+/g)) urls.push(m[0]);
+  };
+  scan(ev.payload);
+  const file = urls.find((u) => /\.(csv|xlsx?|txt)(\?|$)/i.test(u)) || urls.find((u) => /storage|filesafe|msgsndr|leadconnector|upload/i.test(u));
+  const bad = async (why) => {
+    await addTask(db, { clientId: c.id, kind: 'customer_export_fix', title: `${c.company}: customer export needs a fix`, dedupeKey: `${c.id}:export_fix:${job.event_id}`,
+      instructions: `The bot couldn't use ${c.company}'s customer export: ${why}.\nAsk the client for a CSV with first name, last name, mobile phone, email and last service date, and have them upload it again on the "Past Customer Upload" form. Then click Done.` });
+    await notify('onboarding', `${c.company}'s customer export couldn't be used: ${why}. Grok has the task.`);
+    return { ok: false, reason: why };
+  };
+  if (!file) return bad('no file was attached');
+  if (/\.xlsx?(\?|$)/i.test(file)) return bad('it is an Excel file, not a CSV');
+  const res = await (deps.fetchImpl || fetch)(file, { signal: AbortSignal.timeout(60000) });
+  if (!res.ok) return bad(`the file couldn't be downloaded (HTTP ${res.status})`);
+  const text = await res.text();
+  if (text.length > 20 * 1024 * 1024) return bad('the file is over 20 MB');
+  const now = deps.now || new Date();
+  const out = pastFromCsv(text, new Date(now.getTime() - 365 * 86400000));
+  if (!out.ok) return bad(out.reason);
+  if (!out.customers.length) return bad(`none of its ${out.counts.rows} rows is a past customer with a phone or email (${JSON.stringify(out.counts)})`);
+  await reactivationGates(db, c);
+  const k = out.counts;
+  return startReactivation(db, c, out.customers, { source: 'their customer export', notify,
+    extra: ` From ${k.rows} rows: ${k.recent} served in the last year, ${k.commercial} commercial, ${k.noDate} with no readable date, ${k.noContact} with no phone or email, ${k.duplicate} duplicates.` });
 }
 
 // Pure: next batch size and whether to pause, from what the earlier batches got back.
@@ -405,4 +459,4 @@ async function referral({ db, job, deps = {} }) {
   return { referrer: who ? who.id : null, given: ref };
 }
 
-module.exports = { techReview, parseTechText, reactivationList, reactivationBatch, nextBatch, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };
+module.exports = { customerExport, techReview, parseTechText, reactivationList, reactivationBatch, nextBatch, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };

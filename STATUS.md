@@ -55,3 +55,5 @@ See `SETUP.md`.
   over several years of jobs; P1 must be published in the client's sub-account before the tags land (tag triggers don't fire later).
 - Tech review text built, offline tests only: route `tech-review`, job `tech_review`, replies via GHL conversations (SMS).
   Waiting on Grok's template workflow R6. Sending texts through the conversations API is unverified.
+- Customer export built, offline tests only: route `client/customer-export`, job `customer_export` (CSV; columns matched by
+  name). Waiting on Grok's "Past Customer Upload" form. GHL's file-upload link format in the webhook is unverified.

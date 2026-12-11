@@ -198,6 +198,14 @@ const ROUTES = {
     if (!parsed.locationId) return { ignored: 'no location id' };
     return { event: ev };
   },
+  // Digital Blitz account form "Past Customer Upload": the client's customer export (CSV) for reactivation.
+  'client/customer-export': async ({ db, parsed, eventId }) => {
+    if (!(await isPaying(db, parsed.contactId))) return notPaying('customer export', parsed);
+    const c = (await db.query('select id from barrier.clients where ghl_contact_id = $1', [parsed.contactId])).rows[0];
+    // clientId lets a finished Grok task (offer, A2P) wake this job right away.
+    await enqueue(db, { type: 'customer_export', clientId: c ? c.id : null, eventId, dedupeKey: `${parsed.contactId}:${eventId}` });
+    return {};
+  },
   // Template workflow "R6 Tech Review Text": a tech texted R + a customer's number.
   'tech-review': async ({ db, parsed, eventId }) => {
     await enqueue(db, { type: 'tech_review', eventId, dedupeKey: `${parsed.locationId}:${eventId}` });

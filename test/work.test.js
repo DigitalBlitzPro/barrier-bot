@@ -499,8 +499,11 @@ test('reactivation list waits for the offer and the texting check, then saves th
   assert.deepEqual(db.client.reactivation, { status: 'running', size: 25, day: 0 });
   assert.equal(db.jobs[0][0], 'reactivation_batch');
   assert.match(notes[0], /60 past customers .* Starting at 25 a day/);
-  const none = { async query(sql) { return { rows: /from barrier.clients/.test(sql) ? [{ id: 5 }] : [] }; } };
-  assert.deepEqual(await reactivationList({ db: none, job: { client_id: 5 } }), { skipped: 'no connected job software' });
+  const tasks = [];
+  const none = { async query(sql, p) { if (/insert into barrier.grok_tasks/.test(sql)) tasks.push(p); return { rows: /from barrier.clients/.test(sql) ? [{ id: 5, company: 'Z', job_software: 'PestPac' }] : [] }; } };
+  assert.deepEqual(await reactivationList({ db: none, job: { client_id: 5 } }), { waiting: 'customer export (Grok has the task)' });
+  assert.equal(tasks[0][1], 'customer_export');
+  assert.match(tasks[0][3], /Z uses PestPac[\s\S]*LAST SERVICE DATE/);
 });
 
 test('next batch: grows 25 -> 50 -> 100 while clean, holds when borderline, pauses on too many opt-outs', () => {
@@ -616,4 +619,51 @@ test('tech text: a non-tech sender is ignored; no number gets a how-to reply', a
   const noNum = await techReview({ db: mk({ location: { id: 'loc1' }, contact_id: 't', tags: 'barrier-tech', customData: { message: 'R done at the Smiths' } }), job: { event_id: 1 }, deps: { sub } });
   assert.equal(noNum.asked, 0);
   assert.match(sms[0], /R 616-555-0101 Jane/);
+});
+
+test('customer CSV: matches columns by name, keeps only residential customers last served over a year ago', () => {
+  const { pastFromCsv, parseDate } = require('../code/shared/customerCsv');
+  const csv = '﻿Customer Name,Mobile Phone,Email,Last Service Date,Account Type\r\n'
+    + '"Smith, Jane",(616) 555-0101,jane@x.com,3/1/2025,Residential\r\n'
+    + 'Bob Lee,616-555-0102,,11/20/2026,Residential\r\n'
+    + 'Acme Corp,616-555-0103,,1/5/2024,Commercial\r\n'
+    + 'Al Ray,,al@x.com,2024-06-30,\r\n'
+    + 'No Date,616-555-0105,,,\r\n'
+    + '"Pat ""PJ"" Kay",+1 616 555 0101,,Jan 5 2024,\r\n'
+    + 'Gone Person,,,1/1/2023,\r\n';
+  const out = pastFromCsv(csv, new Date('2025-12-10'));
+  assert.deepEqual(out.customers.map((c) => [c.customerId, c.firstName, c.lastName, c.lastJobAt]),
+    [['csv:6165550101', 'Jane', 'Smith', '2025-03-01'], ['csv:al@x.com', 'Al', 'Ray', '2024-06-30']]);
+  assert.deepEqual(out.counts, { rows: 7, recent: 1, noDate: 1, commercial: 1, noContact: 1, duplicate: 1 });
+  assert.equal(pastFromCsv('Name,Phone\nA,616-555-0101', new Date()).reason, 'no last service date column (e.g. "Last Service Date")');
+  assert.equal(parseDate('03/01/25').toISOString().slice(0, 10), '2025-03-01');
+});
+
+test('customer export job: reads the uploaded CSV, flags Excel files, waits on the gates', async () => {
+  const { customerExport } = require('../code/handlers/clientJobs');
+  const mk = (payload, client) => {
+    const db = { tasks: [], rows: [], async query(sql, p) {
+      if (/from barrier.events/.test(sql)) return { rows: [{ id: 1, ghl_contact_id: 'c1', payload }] };
+      if (/from barrier.clients where ghl_contact_id/.test(sql)) return { rows: [client] };
+      if (/select status, note from barrier.grok_tasks/.test(sql)) return { rows: [{ status: 'done' }] };
+      if (/insert into barrier.grok_tasks/.test(sql)) { db.tasks.push(p); return { rows: [{ id: 1 }] }; }
+      if (/insert into barrier.reactivation/.test(sql)) { db.rows.push(p); return { rows: [] }; }
+      return { rows: [] };
+    } };
+    return db;
+  };
+  const csv = 'First Name,Last Name,Phone,Last Visit\nJane,Smith,6165550101,2025-01-02\nBo,Diaz,6165550102,2026-11-01\n';
+  const fetchImpl = async (u) => ({ ok: true, status: 200, text: async () => csv });
+  const notes = [];
+  const db = mk({ customData: { file: ['https://storage.example.com/uploads/customers.csv'] } }, { id: 5, company: 'Bug Busters', past_customer_offer: 'none' });
+  const out = await customerExport({ db, job: { event_id: 1 }, deps: { fetchImpl, now: new Date('2026-12-10'), notify: async (c, m) => notes.push(m) } });
+  assert.deepEqual(out, { found: 1, saved: 1 });
+  assert.equal(db.rows[0][1], 'csv:6165550101');
+  assert.match(notes[0], /from their customer export.*From 2 rows: 1 served in the last year/);
+  const xl = mk({ customData: { file: 'https://storage.example.com/uploads/customers.xlsx' } }, { id: 5, company: 'Bug Busters', past_customer_offer: 'none' });
+  const r = await customerExport({ db: xl, job: { event_id: 1 }, deps: { fetchImpl, notify: async () => {} } });
+  assert.match(r.reason, /Excel/);
+  assert.equal(xl.tasks[0][1], 'customer_export_fix');
+  const noOffer = mk({ customData: { file: 'https://storage.example.com/uploads/customers.csv' } }, { id: 5, company: 'Bug Busters' });
+  await assert.rejects(customerExport({ db: noOffer, job: { event_id: 1 }, deps: { fetchImpl, now: new Date('2026-12-10'), notify: async () => {} } }), NeedsSetup);
 });
