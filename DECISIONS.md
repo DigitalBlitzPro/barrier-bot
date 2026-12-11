@@ -190,3 +190,6 @@ The one place for every rule. Newest decisions win; date each one.
 - Contact upserts never carry tags (an upsert can replace existing tags); tags go on in a second call.
 - Referrals from happy customers (Kenny, Dec 10): template P2 is referral asks only (no renewal text). R3 adds `barrier-referral`
   when a matched review is 4 or 5 stars; P2 texts 3 days later and once more 90 days after. Asking for referrals, never rewarding reviews.
+- Check-in call (Dec 10): Digital Blitz account C20 invites every active client to a 15-minute check-in with Kenny 30 days after
+  the kickoff (`barrier-kickoff-done`): one text, one email with the dashboard link, one reminder, then a Slack note to
+  #barrier-client-management if not booked. C20b tags `barrier-checkin-booked`. No pressure lines (unlike Stone's version).
