@@ -35,6 +35,7 @@ module.exports = {
   photo_intake: jobs.photoIntake,
   tech_review: jobs.techReview,
   jobber_check_link: jobs.jobberCheckLink,
+  jobber_check: jobs.jobberCheck,
   referral: jobs.referral,
   founding_check: foundingCheck,
   founding_ask: foundingAsk,

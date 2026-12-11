@@ -78,6 +78,13 @@ async function checkOnly(db, c, query, pending, { env, fetchImpl, notify }) {
     await notify('onboarding', `Jobber check (${c.company}) failed at the token step: ${e.message.slice(0, 150)}`);
     return { status: 502, html: page('Jobber wasn\'t connected', '<p>The token step failed. Claude has the details in Slack.</p>') };
   }
+  await db.query(`update barrier.client_connections set secret_enc = $2, updated_at = now() where client_id = $1`, [c.id, encrypt(JSON.stringify(secret))]);
+  const ok = await checkReport(db, c, secret, { env, fetchImpl, notify });
+  return { status: 200, html: page(ok ? 'Jobber check done' : 'Jobber check had errors', '<p>The results are in #barrier-onboarding. Nothing was sent to anyone.</p><p>You can close this page.</p>') };
+}
+
+// Reads with saved tokens and posts what it found (also run later by the jobber_check job).
+async function checkReport(db, c, secret, { env = process.env, fetchImpl = fetch, notify }) {
   const save = (s) => db.query(`update barrier.client_connections set secret_enc = $2, updated_at = now() where client_id = $1`, [c.id, encrypt(JSON.stringify(s))]);
   await save(secret);
   const api = jobber(secret, fetchImpl, { env, onTokens: save });
@@ -93,10 +100,10 @@ async function checkOnly(db, c, query, pending, { env, fetchImpl, notify }) {
   if (done) { lines.push(`Finished visits, last 30 days: ${done.length}`); done.slice(0, 3).forEach((j) => lines.push(`  ${show(j)}`)); }
   if (booked) lines.push(`Booked visits from today: ${booked.length}`);
   if (past) { lines.push(`Past customers (no visit in 12 months, residential): ${past.length}`); past.slice(0, 3).forEach((j) => lines.push(`  ${show(j)}`)); }
-  const ok = account && done && booked && past;
+  const ok = Boolean(account && done && booked && past);
   await db.query(`update barrier.client_connections set status = $2, updated_at = now() where client_id = $1`, [c.id, ok ? 'connected' : 'failed']);
   await notify('onboarding', lines.join('\n'));
-  return { status: 200, html: page(ok ? 'Jobber check done' : 'Jobber check had errors', '<p>The results are in #barrier-onboarding. Nothing was sent to anyone.</p><p>You can close this page.</p>') };
+  return ok;
 }
 
-module.exports = { connect, callback, checkSigned };
+module.exports = { connect, callback, checkSigned, checkReport };

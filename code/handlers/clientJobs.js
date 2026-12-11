@@ -500,4 +500,14 @@ async function jobberCheckLink({ db, job, deps = {} }) {
   return { posted: true };
 }
 
-module.exports = { jobberCheckLink, signClient, jobberConnectLink, customerExport, techReview, parseTechText, reactivationList, reactivationBatch, nextBatch, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };
+// jobber_check: re-runs the read-only Jobber check for a check-only client with its saved tokens (queued by hand).
+async function jobberCheck({ db, job, deps = {} }) {
+  const c = await loadClient(db, job.client_id);
+  if (!c.check_only) throw new Error('jobber_check is only for check-only clients');
+  const conn = (await db.query('select * from barrier.client_connections where client_id = $1', [c.id])).rows[0];
+  if (!conn) throw new Error('no Jobber connection saved yet');
+  const { checkReport } = require('../jobberOauth');
+  return { ok: await checkReport(db, c, JSON.parse(decrypt(conn.secret_enc)), { env: deps.env || process.env, fetchImpl: deps.fetchImpl, notify: deps.notify || alert }) };
+}
+
+module.exports = { jobberCheck, jobberCheckLink, signClient, jobberConnectLink, customerExport, techReview, parseTechText, reactivationList, reactivationBatch, nextBatch, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };

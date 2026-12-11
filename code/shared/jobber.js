@@ -45,6 +45,8 @@ async function exchangeCode({ clientId, clientSecret, code, redirectUri, verifie
 }
 
 // secret: { accessToken, refreshToken, expiresAt }. onTokens(newSecret) saves a refreshed secret.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 function jobber(secret, fetchImpl = fetch, { env = process.env, onTokens = async () => {}, now = () => Date.now() } = {}) {
   if (!secret || !secret.refreshToken) throw new Error('Jobber is not connected yet (no tokens). Send the client the Connect Jobber link.');
   let cur = { ...secret };
@@ -56,7 +58,9 @@ function jobber(secret, fetchImpl = fetch, { env = process.env, onTokens = async
     await onTokens(cur);
     return cur.accessToken;
   }
-  async function gql(query, variables = {}) {
+  // Jobber limits each query by cost (extensions.cost). A "Throttled" answer is retried after the points refill;
+  // a query that costs more than the maximum can never run, so that error says so with the numbers.
+  async function gql(query, variables = {}, tries = 0) {
     const res = await fetchImpl(`${API}/graphql`, { method: 'POST', signal: AbortSignal.timeout(30000),
       headers: { Authorization: `Bearer ${await token()}`, 'X-JOBBER-GRAPHQL-VERSION': GQL_VERSION, 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, variables }) });
@@ -64,18 +68,34 @@ function jobber(secret, fetchImpl = fetch, { env = process.env, onTokens = async
     let j = {}; try { j = JSON.parse(text); } catch { /* not JSON */ }
     if (res.status === 401 || res.status === 403) throw new Error(`Jobber refused the request (HTTP ${res.status}); the client may need to reconnect`);
     if (!res.ok) throw new Error(`Jobber: HTTP ${res.status} ${text.slice(0, 150)}`);
-    if (j.errors && j.errors.length) throw new Error(`Jobber: ${j.errors.map((e) => e.message).join('; ').slice(0, 200)}`);
+    if (j.errors && j.errors.length) {
+      const msg = j.errors.map((e) => e.message).join('; ');
+      const cost = (j.extensions || {}).cost || {};
+      const t = cost.throttleStatus || {};
+      if (/throttl/i.test(msg)) {
+        if (cost.requestedQueryCost && t.maximumAvailable && cost.requestedQueryCost > t.maximumAvailable) {
+          throw new Error(`Jobber: query costs ${cost.requestedQueryCost}, more than the ${t.maximumAvailable} allowed`);
+        }
+        if (tries < 3) {
+          const need = Math.max(0, (cost.requestedQueryCost || 1000) - (t.currentlyAvailable || 0));
+          await sleep(Math.min(20000, 1000 + 1000 * need / (t.restoreRate || 500)));
+          return gql(query, variables, tries + 1);
+        }
+        throw new Error(`Jobber: Throttled (cost ${cost.requestedQueryCost || '?'}, available ${t.currentlyAvailable ?? '?'})`);
+      }
+      throw new Error(`Jobber: ${msg.slice(0, 200)}`);
+    }
     return j.data || {};
   }
   const VISIT = `id startAt completedAt
     client { id firstName lastName companyName isCompany phones { number primary } emails { address primary } }
-    assignedUsers { nodes { name { full } } }`;
-  // All visits that start on or after `after`, oldest pages first, up to maxPages of 50.
+    assignedUsers(first: 2) { nodes { name { full } } }`;
+  // All visits that start on or after `after`, oldest pages first, up to maxPages of 25 (kept small for Jobber's cost limit).
   async function visits(after, maxPages = 20) {
     const out = []; let cursor = null;
     for (let i = 0; i < maxPages; i++) {
       const d = await gql(`query($after: String, $since: ISO8601DateTime) {
-        visits(first: 50, after: $after, filter: { startAt: { after: $since } }) { nodes { ${VISIT} } pageInfo { hasNextPage endCursor } } }`,
+        visits(first: 25, after: $after, filter: { startAt: { after: $since } }) { nodes { ${VISIT} } pageInfo { hasNextPage endCursor } } }`,
       { after: cursor, since: new Date(after).toISOString() });
       const v = d.visits || {};
       out.push(...(v.nodes || []));
@@ -100,7 +120,7 @@ function jobber(secret, fetchImpl = fetch, { env = process.env, onTokens = async
       return (await visits(from)).filter((v) => !v.completedAt).map((v) => ({ jobId: `jb:${v.id}`, ...person(v), at: v.startAt }));
     },
     async pastCustomers(cutoff, nowDate = new Date()) {
-      const all = await visits(new Date(nowDate.getTime() - YEARS_BACK * 365 * 86400000), 400);
+      const all = await visits(new Date(nowDate.getTime() - YEARS_BACK * 365 * 86400000), 800);
       const last = new Map(); const who = new Map();
       for (const v of all) {
         if (!v.completedAt || !v.client) continue;
