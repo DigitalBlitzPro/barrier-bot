@@ -168,3 +168,8 @@ The one place for every rule. Newest decisions win; date each one.
 - Booked leads: every software sync (2 hours), a lead from the last 14 days (any `barrier-lead-*` tag) whose phone or email
   is on a scheduled or finished job in FieldRoutes or GorillaDesk gets `barrier-booked`, which ends L1's follow-up texts.
   L1 also stops on a reply, an opportunity moved to Booked/Won/Lost, or a GHL calendar booking (other software).
+- Past customers (Kenny, Dec 10): a residential customer with at least one finished job and none in the last 12 months.
+  A week after month 1 starts, the bot reads them from FieldRoutes or GorillaDesk (up to 5 years back, at most 3,000) and adds
+  them to the client's sub-account tagged `barrier-reactivation`; P1 texts 100 a day. Once per client. Other software: skipped.
+  The same list is the audience for the past-customer offer.
+- Contact upserts never carry tags (an upsert can replace existing tags); tags go on in a second call.

@@ -65,12 +65,16 @@ class SubGhl {
   }
 
   // Adds or updates a customer in the client's sub-account and tags them (review-eligible starts the review ask).
+  // Tags are added in a second call: an upsert that carries tags can replace the contact's existing ones
+  // (reviewed, review-do-not-ask, lead tags), so it never sends them.
   async upsertContact({ firstName, lastName, phone, email, tags = [], source = 'Blitz Barrier' }) {
     const r = await this.call('POST', '/contacts/upsert', {
       locationId: this.locationId, firstName: firstName || undefined, lastName: lastName || undefined,
-      phone: phone || undefined, email: email || undefined, tags, source,
+      phone: phone || undefined, email: email || undefined, source,
     });
-    return r.contact?.id || r.id || null;
+    const id = r.contact?.id || r.id || null;
+    if (id && tags.length) await this.addTags(id, tags);
+    return id;
   }
 
   // Recent leads (any lead tag, added in the last `days` days) that aren't marked booked yet. One search per tag.

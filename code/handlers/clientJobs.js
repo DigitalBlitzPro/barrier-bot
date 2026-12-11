@@ -25,6 +25,9 @@ async function startMonth1({ db, job, deps = {} }) {
   const audit = (await db.query(`select body from barrier.work_items where client_id = $1 and kind = 'site_audit' order by id desc limit 1`, [c.id])).rows[0];
   const fixes = ((audit && audit.body && audit.body.checks) || []).filter((x) => !x.ok && x.fix).map((x) => x.fix);
   for (const t of month1Tasks(c, fixes)) await addTask(db, { clientId: c.id, ...t, dedupeKey: `${c.id}:${t.kind}` });
+  // Past customers go into P1 reactivation a week in, after the kickoff call and once the template's P1 is live.
+  await enqueueOnce(db, { type: 'reactivation_list', clientId: c.id, dedupeKey: `${c.id}:reactivation`,
+    runAfter: new Date((deps.now || new Date()).getTime() + 7 * 86400000).toISOString() });
   const token = await ensureDashToken(db, c);
   await (deps.notify || alert)('onboarding', `${c.company} is live. Month 1 work is queued (4 Google posts, 2 local pages, 1 article). Dashboard: ${dashLink(token)}`);
   return { queued: !!id };
@@ -164,6 +167,32 @@ async function softwareSync({ db, job, deps = {} }) {
   return { found: jobs.length, asked, skipped, booked, ...(bookedError ? { bookedError } : {}) };
 }
 
+// Once per client: residential customers with no finished job in 12 months -> contacts in the client's sub-account
+// tagged barrier-reactivation (P1 sends 100 a day). Only FieldRoutes and GorillaDesk can be read; other software is skipped.
+const REACTIVATION_CAP = 3000;
+async function reactivationList({ db, job, deps = {} }) {
+  const c = await loadClient(db, job.client_id);
+  const conn = (await db.query(`select * from barrier.client_connections where client_id = $1 and status = 'connected'`, [c.id])).rows[0];
+  if (!conn) return { skipped: 'no connected job software' };
+  const k = connectorFor(conn.software, JSON.parse(decrypt(conn.secret_enc)), deps.fetchImpl);
+  if (!k.api) return { skipped: `${k.kind} can't be read` };
+  const now = deps.now || new Date();
+  const past = (await k.api.pastCustomers(new Date(now.getTime() - 365 * 86400000), now)).filter((p) => digits(p.phone).length === 10 || p.email);
+  const sub = deps.sub || await SubGhl.forClient(c, { fetchImpl: deps.fetchImpl, db });
+  const pause = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const list = past.slice(0, REACTIVATION_CAP);
+  let added = 0;
+  for (const p of list) {
+    await sub.upsertContact({ firstName: p.firstName, lastName: p.lastName, phone: p.phone, email: p.email, tags: ['barrier-reactivation'] });
+    added++;
+    if (added % 40 === 0) await pause(5000); // GHL allows about 100 calls per 10 seconds per sub-account
+  }
+  const days = Math.ceil(added / 100);
+  await (deps.notify || alert)('onboarding', `${c.company}: ${added} past customers (no job in 12 months) went into reactivation`
+    + `${past.length > list.length ? ` (capped at ${REACTIVATION_CAP} of ${past.length})` : ''}. P1 texts 100 a day, so about ${days} day${days === 1 ? '' : 's'}.`);
+  return { found: past.length, added };
+}
+
 async function markBooked(sub, jobs, now) {
   const phones = new Set(jobs.map((j) => digits(j.phone)).filter((p) => p.length === 10));
   const emails = new Set(jobs.map((j) => String(j.email || '').trim().toLowerCase()).filter(Boolean));
@@ -253,4 +282,4 @@ async function referral({ db, job, deps = {} }) {
   return { referrer: who ? who.id : null, given: ref };
 }
 
-module.exports = { referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };
+module.exports = { reactivationList, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };

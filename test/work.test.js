@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { buildReport, monthlyReport } = require('../code/handlers/monthlyReport');
 const { monthlyWork, postTimes } = require('../code/handlers/monthlyWork');
-const { softwareSync, photoIntake, createSubaccount, templateValues, reviewLink } = require('../code/handlers/clientJobs');
+const { softwareSync, photoIntake, createSubaccount, templateValues, reviewLink, reactivationList } = require('../code/handlers/clientJobs');
 const { renderDash, renderWork } = require('../code/dashPage');
 const { sanitizeHtml } = require('../code/shared/writer');
 const { NeedsSetup } = require('../code/shared/queue');
@@ -420,4 +420,86 @@ test('open leads: one search per lead tag, recent only, already-booked and dupli
   assert.deepEqual(leads.map((l) => l.id), ['a']);
   assert.equal(bodies.length, LEAD_TAGS.length);
   assert.equal(bodies[0].filters[1].value.gt, '2026-12-01T00:00:00.000Z');
+});
+
+test('past customers (FieldRoutes): last finished job over 12 months ago, residential only', async () => {
+  const { fieldRoutes } = require('../code/shared/software');
+  const res = {
+    'appointment/search': { appointmentIDs: [1, 2, 3, 4] },
+    'appointment/get': { appointments: [
+      { appointmentID: 1, status: 1, customerID: 11, dateCompleted: '2025-03-01' },
+      { appointmentID: 2, status: 1, customerID: 11, dateCompleted: '2026-06-01' }, // 11 came back recently
+      { appointmentID: 3, status: 1, customerID: 12, dateCompleted: '2025-01-15' },
+      { appointmentID: 4, status: 1, customerID: 13, dateCompleted: '2024-08-01' } ] },
+    'customer/get': { customers: [{ customerID: 12, fname: 'Pat', phone1: '6165550112' }, { customerID: 13, fname: 'Biz', commercialAccount: '1' }] },
+  };
+  const asked = [];
+  const fetchImpl = async (url, o) => { const path = url.split('/api/')[1]; asked.push([path, new URLSearchParams(o.body)]);
+    return { ok: true, status: 200, text: async () => JSON.stringify(res[path]) }; };
+  const out = await fieldRoutes({ subdomain: 'acme', key: 'k', token: 't' }, fetchImpl).pastCustomers(new Date('2025-12-10'), new Date('2026-12-10'));
+  assert.deepEqual(out.map((p) => [p.customerId, p.firstName, p.lastJobAt]), [['fr:12', 'Pat', '2025-01-15']]);
+  assert.deepEqual(JSON.parse(asked.find(([p]) => p === 'customer/get')[1].get('customerIDs')), ['12', '13']);
+});
+
+test('past customers (GorillaDesk): pages through jobs, keeps the latest finished one per customer', async () => {
+  const { gorillaDesk } = require('../code/shared/software');
+  const pages = [
+    { data: [{ id: 1, date: '2025-02-01', check_out_time: '2025-02-01', customer: { id: 5, first_name: 'Ann', phone: '6165550105' } },
+      { id: 2, date: '2026-11-01', check_out_time: '2026-11-01', customer: { id: 6, first_name: 'Bo' } }], has_more: true },
+    { data: [{ id: 3, date: '2025-04-01', status: { label: 'Completed' }, customer: { id: 5, first_name: 'Ann', phone: '6165550105' } },
+      { id: 4, date: '2025-01-01', status: { label: 'Scheduled' }, customer: { id: 7, first_name: 'Cy' } }], has_more: false },
+  ];
+  let i = 0;
+  const fetchImpl = async () => ({ ok: true, status: 200, text: async () => JSON.stringify(pages[i++]) });
+  const out = await gorillaDesk({ key: 'k' }, fetchImpl).pastCustomers(new Date('2025-12-10'), new Date('2026-12-10'));
+  assert.deepEqual(out.map((p) => [p.customerId, p.lastJobAt]), [['gd:5', '2025-04-01']]); // Cy never had a finished job
+});
+
+test('reactivation list: tags past customers once, skips unreachable ones, tells Slack', async () => {
+  const client = { id: 5, company: 'Bug Busters', ghl_location_id: 'loc1' };
+  const conn = { software: 'FieldRoutes', secret_enc: encrypt(JSON.stringify({ key: 'k', token: 't', subdomain: 'acme' })) };
+  const db = { async query(sql) {
+    if (/from barrier.clients/.test(sql)) return { rows: [client] };
+    if (/from barrier.client_connections/.test(sql)) return { rows: [conn] };
+    return { rows: [] };
+  } };
+  const res = {
+    'appointment/search': { appointmentIDs: [1, 2] },
+    'appointment/get': { appointments: [{ status: 1, customerID: 1, dateCompleted: '2025-01-01' }, { status: 1, customerID: 2, dateCompleted: '2025-01-01' }] },
+    'customer/get': { customers: [{ customerID: 1, fname: 'A', phone1: '6165550101' }, { customerID: 2, fname: 'NoContact' }] },
+  };
+  const fetchImpl = async (url) => ({ ok: true, status: 200, text: async () => JSON.stringify(res[url.split('/api/')[1]]) });
+  const ups = []; const notes = [];
+  const sub = { async upsertContact(c) { ups.push(c); return 'x'; } };
+  const out = await reactivationList({ db, job: { client_id: 5 }, deps: { fetchImpl, sub, now: new Date('2026-12-10'), notify: async (ch, m) => notes.push([ch, m]), sleep: async () => {} } });
+  assert.deepEqual(out, { found: 1, added: 1 });
+  assert.deepEqual(ups[0].tags, ['barrier-reactivation']);
+  assert.match(notes[0][1], /Bug Busters: 1 past customers/);
+  const none = { async query(sql) { return { rows: /from barrier.clients/.test(sql) ? [client] : [] }; } };
+  assert.deepEqual(await reactivationList({ db: none, job: { client_id: 5 } }), { skipped: 'no connected job software' });
+});
+
+test('upsertContact never sends tags with the upsert (it could wipe existing ones); adds them after', async () => {
+  const { SubGhl } = require('../code/shared/subGhl');
+  const calls = [];
+  const fetchImpl = async (url, o) => { calls.push([url.split('.com')[1], JSON.parse(o.body)]);
+    return { ok: true, status: 200, text: async () => JSON.stringify({ contact: { id: 'ct1' } }) }; };
+  await new SubGhl({ locationId: 'loc1', token: 't', fetchImpl }).upsertContact({ firstName: 'A', phone: '1', tags: ['review-eligible'] });
+  assert.equal(calls[0][0], '/contacts/upsert');
+  assert.equal(calls[0][1].tags, undefined);
+  assert.deepEqual(calls[1], ['/contacts/ct1/tags', { tags: ['review-eligible'] }]);
+});
+
+test('month 1 start queues the reactivation list for a week later', async () => {
+  const { startMonth1 } = require('../code/handlers/clientJobs');
+  const jobs = [];
+  const db = { async query(sql, p) {
+    if (/from barrier.clients/.test(sql)) return { rows: [{ id: 3, company: 'X', dash_token: 'tok1234567890' }] };
+    if (/insert into barrier.jobs/.test(sql)) { jobs.push(p); return { rows: [{ id: jobs.length }] }; }
+    return { rows: [] };
+  } };
+  await startMonth1({ db, job: { client_id: 3 }, deps: { notify: async () => {}, now: new Date('2026-12-10T00:00:00Z') } });
+  const r = jobs.find((p) => p[0] === 'reactivation_list');
+  assert.equal(r[2], '3:reactivation');
+  assert.equal(r[3], '2026-12-17T00:00:00.000Z');
 });
