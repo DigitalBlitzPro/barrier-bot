@@ -18,7 +18,10 @@ function fmtDate(iso) {
   return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }
 
-function renderScan(scan, offer = null) {
+// example: the page shown to other prospects as a sample (Territory Scan page link with ?example=1). It hides the owner's
+// name (it lives in the verdict) and their offer box, and points the button at the free scan instead.
+const SCAN_FORM = 'https://barrier.digitalblitzpro.com/territory-scan';
+function renderScan(scan, offer = null, { example = false } = {}) {
   const b = scan.business;
   const g = scan.grid;
   const where = scan.state ? `${scan.city}, ${scan.state}` : scan.city;
@@ -41,7 +44,7 @@ function renderScan(scan, offer = null) {
   const cta = `${SALES}?city=${encodeURIComponent(scan.city)}`;
 
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(b.name)} Territory Scan | Blitz Barrier</title><meta name="robots" content="noindex">
+<title>${esc(b.name)} Territory Scan | Blitz Barrier</title><meta name="robots" content="noindex">${example ? '<link rel="canonical" href="' + SCAN_FORM + '">' : ''}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--cyan:#00D4FF;--panel:#111820;--line:#1f2a36;--body:#E2EAF2;--muted:#6B8099;--good:#22C55E;--mid:#EAB308;--bad:#EF4444}
@@ -80,7 +83,7 @@ tr.me td{color:var(--cyan);font-weight:600}
 </style></head><body><div class="w">
 <div class="top"><b>DIGITAL BLITZ</b><span>Territory Scan · ${esc(fmtDate(scan.createdAt.slice(0, 10)))}</span></div>
 <h1>${esc(b.name)} <em>vs. ${esc(where)}</em></h1>
-<p class="verdict">${esc(scan.verdict)}</p>
+<p class="verdict">${example ? `A real Territory Scan, shown as an example. Yours checks the same 49 spots, the same AI questions and the same review comparison for your company and your city.` : esc(scan.verdict)}</p>
 <div class="stats">
 <div class="stat"><b>${g.top3Pct}%</b><span>of your area where you're top 3 on Google Maps</span></div>
 <div class="stat"><b>${scan.ai.mentioned}/${scan.ai.asked}</b><span>AI answers that named you</span></div>
@@ -100,7 +103,9 @@ ${namedList.length ? `<p class="note">Named instead: ${namedList.map(([n]) => es
 <h2>Reviews vs. the map leaders</h2>
 <table><tr><th>Company</th><th>Rating</th><th>Reviews</th></tr>${reviewRows}</table>
 
-${scan.taken ? `<div class="cta"><h2 style="margin:0">${esc(scan.city)} is taken for now</h2>
+${example ? `<div class="cta"><h2 style="margin:0">Want yours?</h2>
+<p>Your scan is free and takes about 2 minutes to request. You'll see who holds the top 3 across your city and whether AI tools name you.</p>
+<a class="btn" href="${SCAN_FORM}">Get my free Territory Scan</a></div>` : scan.taken ? `<div class="cta"><h2 style="margin:0">${esc(scan.city)} is taken for now</h2>
 <p>We take one pest company per city, and a company in ${esc(scan.city)} already has Blitz Barrier. Join the waitlist and we'll text you if it opens.</p>
 <a class="btn" href="${esc(scan.waitlist || 'https://link.digitalblitzpro.com/widget/form/5aLidQ7kQCfhefS3j60x')}">Join the waitlist</a></div>` : `<div class="cta"><h2 style="margin:0">Lock in ${esc(scan.city)}</h2>
 <p>We take one pest company per city. ${offer && offer.founding

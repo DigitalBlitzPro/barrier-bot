@@ -236,7 +236,8 @@ function createServer({ runWithDb = withDb } = {}) {
         if (!row) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Scan not found'); }
         const offer = await runWithDb((db) => offerState(db)).catch(() => null);
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, max-age=60', 'X-Robots-Tag': 'noindex' });
-        return res.end(renderScan(row.data, offer));
+        const example = /[?&]example=1\b/.test(req.url || '');
+        return res.end(renderScan(row.data, offer, { example }));
       } catch (e) {
         console.error('[scan page]', e.message);
         res.writeHead(500, { 'Content-Type': 'text/plain' }); return res.end('Something went wrong loading this scan.');

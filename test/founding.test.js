@@ -79,6 +79,10 @@ test('the scan page shows the founding offer while spots remain, then the $199 m
   const scan = { city: 'Kentwood', state: 'MI', company: 'Acme', business: { name: 'Acme', onMaps: true }, grid: { checked: 49, top3: 10, top3Pct: 20, leaders: [], notFound: 30 }, points: [], ai: { asked: 0, mentioned: 0, answers: [] }, offerDeadline: '2026-12-19', createdAt: '2026-12-05T00:00:00Z' };
   assert.match(renderScan(scan, offerFrom(2)), /first 3 months free with code FOUNDING \(3 of 5 spots left\)/);
   assert.match(renderScan(scan, offerFrom(5)), /first month is \$199/);
+  // Example mode (shown to other prospects): no owner name, no offer, button to the free scan.
+  const ex = renderScan({ ...scan, verdict: 'Miguel, the ants are winning.' }, offerFrom(2), { example: true });
+  assert.doesNotMatch(ex, /Miguel|FOUNDING|\$199/);
+  assert.match(ex, /shown as an example[\s\S]*Get my free Territory Scan/);
 });
 
 test('90-day review call: Kenny gets their before-and-after numbers', () => {

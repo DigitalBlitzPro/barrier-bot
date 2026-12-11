@@ -193,3 +193,6 @@ The one place for every rule. Newest decisions win; date each one.
 - Check-in call (Dec 10): Digital Blitz account C20 invites every active client to a 15-minute check-in with Kenny 30 days after
   the kickoff (`barrier-kickoff-done`): one text, one email with the dashboard link, one reminder, then a Slack note to
   #barrier-client-management if not booked. C20b tags `barrier-checkin-booked`. No pressure lines (unlike Stone's version).
+- Example scan (Kenny, Dec 11): `/scan/<token>?example=1` shows a real scan to other prospects without the owner's name
+  (the verdict is replaced) or their offer box; the button goes to the free Territory Scan form. The Territory Scan page links
+  to JM Pest Control's scan this way.
