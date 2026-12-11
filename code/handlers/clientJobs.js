@@ -154,6 +154,7 @@ async function softwareTest({ db, job, deps = {} }) {
 // already left a review, asked not to be asked, or already got this job's ask.
 async function softwareSync({ db, job, deps = {} }) {
   const c = await loadClient(db, job.client_id);
+  if (c.check_only) return { skipped: 'check only' };
   const conn = (await db.query(`select * from barrier.client_connections where client_id = $1 and status = 'connected'`, [c.id])).rows[0];
   if (!conn) return { skipped: 'not connected' };
   const k = connFor(db, conn, deps);
@@ -246,6 +247,7 @@ const EXPORT_TASK = (c, software) => `${c.company} uses ${software || 'job softw
 
 async function reactivationList({ db, job, deps = {} }) {
   const c = await loadClient(db, job.client_id);
+  if (c.check_only) return { skipped: 'check only' };
   const conn = (await db.query(`select * from barrier.client_connections where client_id = $1 and status = 'connected'`, [c.id])).rows[0];
   const k = conn ? connFor(db, conn, deps) : null;
   if (!k || !k.api) {
@@ -490,4 +492,12 @@ async function referral({ db, job, deps = {} }) {
   return { referrer: who ? who.id : null, given: ref };
 }
 
-module.exports = { signClient, jobberConnectLink, customerExport, techReview, parseTechText, reactivationList, reactivationBatch, nextBatch, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };
+// jobber_check_link: posts a check-only client's Connect Jobber link to #barrier-onboarding (queued by hand).
+async function jobberCheckLink({ db, job, deps = {} }) {
+  const c = await loadClient(db, job.client_id);
+  if (!c.check_only) throw new Error('jobber_check_link is only for check-only clients');
+  await (deps.notify || alert)('onboarding', `Jobber check link for ${c.company} (read only; open it, sign in to Jobber, press Allow; works for 1 hour after opening): ${jobberConnectLink(c, deps.env || process.env)}`);
+  return { posted: true };
+}
+
+module.exports = { jobberCheckLink, signClient, jobberConnectLink, customerExport, techReview, parseTechText, reactivationList, reactivationBatch, nextBatch, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };

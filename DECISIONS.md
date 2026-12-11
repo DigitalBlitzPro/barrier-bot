@@ -66,6 +66,10 @@ The one place for every rule. Newest decisions win; date each one.
   "Barrier - Jobber Connect Link" (a link signed for that client); C13 sends it. The client approves in Jobber, the bot saves
   the tokens encrypted (refresh tokens rotate, each new one saved) and sets "Connected". Unlisted Jobber apps are limited to
   5 paying Jobber accounts; past that, submit the app for Jobber's review. Railway: JOBBER_CLIENT_ID, JOBBER_CLIENT_SECRET.
+  Check-only clients (`clients.check_only`, status prospect, ghl_contact_id `check:<name>`): Claude queues a
+  `jobber_check_link` job, the link is posted to #barrier-onboarding, and the callback only reads (account, finished and
+  booked visits, past customers) and posts counts plus 3 samples. No GHL, no contacts, no sync, no texts. First use:
+  Kenny's Jobber developer test account; SolTerra later only if Kenny decides (it uses one of the 5 slots).
 - Software plan (Kenny, Dec 10): connectors for FieldRoutes/PestRoutes and GorillaDesk (built), then Jobber, Briostack, and
   Housecall Pro via GHL's own trigger. PestPac, ServSuite and ServiceTitan only for a client big enough to justify their fees.
 - Any software (Dec 10): a tech (contact tagged `barrier-tech`) texts the client's GHL number "R <customer number> <first

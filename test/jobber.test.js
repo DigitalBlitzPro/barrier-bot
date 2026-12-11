@@ -120,3 +120,29 @@ test('software test: a Jobber client without tokens gets status "Jobber Connect"
   assert.equal(out.status, 'Jobber Connect');
   assert.match(fields[0]['Barrier - Jobber Connect Link'], /^https:\/\/bot\.example\.com\/jobber\/connect\?c=7\.[a-f0-9]{20}$/);
 });
+
+test('jobber check-only: reads and reports to Slack, never touches GHL or queues a sync', async () => {
+  const { connect, callback } = require('../code/jobberOauth');
+  const { signClient } = require('../code/handlers/clientJobs');
+  const db = fakeDb();
+  db.client = { id: 9, company: 'Jobber Test Account', ghl_contact_id: 'check:jobber-test', check_only: true };
+  const out = await connect(db, new URLSearchParams({ c: signClient(9, ENV) }), ENV);
+  const state = new URL(out.location).searchParams.get('state');
+  const fetchImpl = async (url, o) => {
+    if (url.endsWith('/oauth/token')) return ok({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 });
+    const q = JSON.parse(o.body).query;
+    if (/account/.test(q)) return ok({ data: { account: { id: '1', name: 'Test Co' } } });
+    return ok({ data: { visits: { nodes: [{ id: 'V1', startAt: '2026-12-09T14:00:00Z', completedAt: new Date(Date.now() - 86400000).toISOString(),
+      client: { id: 'C1', firstName: 'Ann', lastName: 'Lee', isCompany: false, phones: [{ number: '616-555-0101' }], emails: [] }, assignedUsers: { nodes: [{ name: { full: 'Sam' } }] } }], pageInfo: { hasNextPage: false } } } });
+  };
+  const notes = [];
+  const ghl = { async setFieldsByName() { throw new Error('GHL touched'); }, async addTags() { throw new Error('GHL touched'); } };
+  const res = await callback(db, new URLSearchParams({ code: 'abc', state }), { env: ENV, fetchImpl, ghl, notify: async (c, m) => notes.push(m), enqueue: async () => { throw new Error('sync queued'); } });
+  assert.equal(res.status, 200);
+  assert.equal(db.conn.status, 'connected');
+  assert.match(notes[0], /Account: Test Co/);
+  assert.match(notes[0], /Finished visits, last 30 days: 1\n  Ann L\. \|.*tech: Sam \| phone: yes/);
+  const { softwareSync } = require('../code/handlers/clientJobs');
+  const sdb = { async query(sql) { if (/from barrier.clients/.test(sql)) return { rows: [db.client] }; throw new Error('should stop first'); } };
+  assert.deepEqual(await softwareSync({ db: sdb, job: { client_id: 9 }, deps: {} }), { skipped: 'check only' });
+});

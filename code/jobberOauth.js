@@ -44,6 +44,7 @@ async function callback(db, query, { env = process.env, fetchImpl = fetch, notif
   const fresh = pending && pending.state === state && Date.now() - pending.at < 3600000;
   if (!fresh || !query.get('code')) return { status: 400, html: page('This link expired', '<p>Open your Connect Jobber link again to start over.</p>') };
   const c = (await db.query('select * from barrier.clients where id = $1', [clientId])).rows[0];
+  if (c.check_only) return checkOnly(db, c, query, pending, { env, fetchImpl, notify });
   let secret;
   try {
     secret = await exchangeCode({ clientId: env.JOBBER_CLIENT_ID, clientSecret: env.JOBBER_CLIENT_SECRET, code: query.get('code'), redirectUri: redirectUri(env), verifier: pending.verifier }, fetchImpl);
@@ -65,6 +66,37 @@ async function callback(db, query, { env = process.env, fetchImpl = fetch, notif
   }
   await notify('onboarding', `${c.company}: Jobber approved, but the test call failed: ${reason}`);
   return { status: 502, html: page('Almost there', '<p>Jobber approved the connection, but our test didn\'t go through. Digital Blitz has been told and will follow up.</p>') };
+}
+
+// Check-only connection (DECISIONS.md, Jobber): for a Jobber account that is not a Barrier client yet. Reads only and
+// reports to Slack. It never touches GHL, creates no contacts, queues no sync, and the scheduler skips it.
+async function checkOnly(db, c, query, pending, { env, fetchImpl, notify }) {
+  let secret;
+  try {
+    secret = await exchangeCode({ clientId: env.JOBBER_CLIENT_ID, clientSecret: env.JOBBER_CLIENT_SECRET, code: query.get('code'), redirectUri: redirectUri(env), verifier: pending.verifier }, fetchImpl);
+  } catch (e) {
+    await notify('onboarding', `Jobber check (${c.company}) failed at the token step: ${e.message.slice(0, 150)}`);
+    return { status: 502, html: page('Jobber wasn\'t connected', '<p>The token step failed. Claude has the details in Slack.</p>') };
+  }
+  const save = (s) => db.query(`update barrier.client_connections set secret_enc = $2, updated_at = now() where client_id = $1`, [c.id, encrypt(JSON.stringify(s))]);
+  await save(secret);
+  const api = jobber(secret, fetchImpl, { env, onTokens: save });
+  const now = Date.now();
+  const lines = [`Jobber check for ${c.company} (read only, nothing sent or created):`];
+  const step = async (label, fn) => { try { return await fn(); } catch (e) { lines.push(`${label}: FAILED, ${e.message.slice(0, 200)}`); return null; } };
+  const account = await step('Account', () => api.test());
+  if (account) lines.push(`Account: ${account}`);
+  const done = await step('Finished visits', () => api.finishedJobs(new Date(now - 30 * 86400000)));
+  const booked = await step('Booked visits', () => api.bookedJobs(new Date(now)));
+  const past = await step('Past customers', () => api.pastCustomers(new Date(now - 365 * 86400000), new Date(now)));
+  const show = (j) => `${j.firstName || '?'} ${j.lastName ? j.lastName[0] + '.' : ''} | ${j.at || j.lastJobAt || ''} | tech: ${j.tech || 'none'} | phone: ${j.phone ? 'yes' : 'no'} | email: ${j.email ? 'yes' : 'no'}`;
+  if (done) { lines.push(`Finished visits, last 30 days: ${done.length}`); done.slice(0, 3).forEach((j) => lines.push(`  ${show(j)}`)); }
+  if (booked) lines.push(`Booked visits from today: ${booked.length}`);
+  if (past) { lines.push(`Past customers (no visit in 12 months, residential): ${past.length}`); past.slice(0, 3).forEach((j) => lines.push(`  ${show(j)}`)); }
+  const ok = account && done && booked && past;
+  await db.query(`update barrier.client_connections set status = $2, updated_at = now() where client_id = $1`, [c.id, ok ? 'connected' : 'failed']);
+  await notify('onboarding', lines.join('\n'));
+  return { status: 200, html: page(ok ? 'Jobber check done' : 'Jobber check had errors', '<p>The results are in #barrier-onboarding. Nothing was sent to anyone.</p><p>You can close this page.</p>') };
 }
 
 module.exports = { connect, callback, checkSigned };

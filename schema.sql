@@ -271,3 +271,4 @@ do $$ begin
   drop policy if exists barrier_bot_all on barrier.reactivation;
   create policy barrier_bot_all on barrier.reactivation for all to barrier_bot using (true) with check (true);
 end $$;
+alter table barrier.clients add column if not exists check_only boolean not null default false; -- read-only Jobber check, no GHL, no sync (Dec 11)
