@@ -620,6 +620,10 @@ test('tech text: a non-tech sender is ignored; no number gets a how-to reply', a
   const noNum = await techReview({ db: mk({ location: { id: 'loc1' }, contact_id: 't', tags: 'barrier-tech', customData: { message: 'R done at the Smiths' } }), job: { event_id: 1 }, deps: { sub } });
   assert.equal(noNum.asked, 0);
   assert.match(sms[0], /R 616-555-0101 Jane/);
+  // An ordinary tech text that only contains "R " somewhere gets no reply.
+  const chat = await techReview({ db: mk({ location: { id: 'loc1' }, contact_id: 't', tags: 'barrier-tech', customData: { message: 'Running late, be there at 3' } }), job: { event_id: 1 }, deps: { sub } });
+  assert.equal(chat.reason, 'no R at the start');
+  assert.equal(sms.length, 1);
 });
 
 test('customer CSV: matches columns by name, keeps only residential customers last served over a year ago', () => {

@@ -413,7 +413,9 @@ async function techReview({ db, job, deps = {} }) {
   const reply = async (msg) => { if (parsed.contactId) await sub.sendSms(parsed.contactId, msg).catch((e) => console.error('[tech reply]', e.message)); };
   const p = parseTechText(pick('message', 'message_body', 'body'));
   if (!p.ok) {
-    await reply('Couldn\'t find a customer number. Text R, then their number and first name, like: R 616-555-0101 Jane');
+    // R6's trigger matches "R " anywhere, so most tech texts that land here aren't review requests: stay quiet unless
+    // the text starts with R but has no number.
+    if (p.reason === 'no phone number') await reply('Couldn\'t find a customer number. Text R, then their number and first name, like: R 616-555-0101 Jane');
     return { client: c.id, asked: 0, reason: p.reason };
   }
   const seen = (await db.query(
