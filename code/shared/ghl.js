@@ -60,6 +60,17 @@ class Ghl {
     return this.call('PUT', `/contacts/${contactId}`, { customFields });
   }
 
+  // One custom field's value on a contact, by its name as shown in GHL. null when the field or the value is missing.
+  async getFieldByName(contactId, name) {
+    const r = await this.call('GET', `/locations/${LOCATION_ID()}/customFields`);
+    const f = (r.customFields || []).find((x) => String(x.name).trim().toLowerCase() === name.trim().toLowerCase());
+    if (!f) return null;
+    const ct = (await this.call('GET', `/contacts/${contactId}`)).contact || {};
+    const v = (ct.customFields || ct.customField || []).find((x) => x.id === f.id);
+    const val = v && (v.value ?? v.field_value);
+    return val === undefined || val === null || String(val).trim() === '' ? null : String(val);
+  }
+
   // Same as setFields, but by the field's name as shown in GHL ("Barrier - Term End"), for fields whose key we don't know.
   async setFieldsByName(contactId, fields) {
     if (!this.fieldsByName) {

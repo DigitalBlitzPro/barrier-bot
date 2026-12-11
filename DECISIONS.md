@@ -184,5 +184,6 @@ The one place for every rule. Newest decisions win; date each one.
 - Pacing (Kenny, Dec 10, to avoid carrier flags): the bot, not P1, sets the pace. Daily batches of 25, then 50, then 100,
   growing only while opt-outs stay at or under 2% and bad numbers at or under 10% (held otherwise). Over 4% opt-outs or 20% bad
   numbers pauses that client and alerts #barrier-onboarding; only Kenny restarts it.
-- The offer goes in P1's first text only, through the sub-account's custom value "Past Customer Offer".
+- The offer goes in P1's first text only, through the sub-account's custom value "Past Customer Offer". The bot owns that
+  value: always lowercase `none` or the offer text, rewritten before the first batch. Nobody types it by hand.
 - Contact upserts never carry tags (an upsert can replace existing tags); tags go on in a second call.

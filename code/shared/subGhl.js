@@ -112,7 +112,8 @@ class SubGhl {
 
   // The template's location-wide values ({{custom_values.company_name}} etc.). Fills only blank ones, so a value
   // someone set by hand is never overwritten. Returns { set: [...names], missing: [...names that exist but stayed blank] }.
-  async fillCustomValues(values) {
+  // force: names the bot owns, rewritten whenever they differ (e.g. Past Customer Offer).
+  async fillCustomValues(values, { force = [] } = {}) {
     const r = await this.call('GET', `/locations/${this.locationId}/customValues`);
     const list = r.customValues || [];
     const keyOf = (v) => String(v.fieldKey || '').replace(/[{}\s]/g, '').replace(/^custom_values\./, '');
@@ -121,7 +122,7 @@ class SubGhl {
       const key = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
       const cur = list.find((v) => keyOf(v) === key) || list.find((v) => String(v.name).trim().toLowerCase() === name.trim().toLowerCase());
       if (!cur) throw new NeedsSetup(`custom value "${name}" is missing from the sub-account. Add it to the BARRIER Template sub-account and update the snapshot.`);
-      if (String(cur.value || '').trim()) continue;
+      if (String(cur.value || '').trim() && !(force.includes(name) && value && cur.value !== value)) continue;
       if (!value) { missing.push(name); continue; }
       await this.call('PUT', `/locations/${this.locationId}/customValues/${cur.id}`, { name: cur.name, value });
       set.push(name);

@@ -668,3 +668,26 @@ test('customer export job: reads the uploaded CSV, flags Excel files, waits on t
   const noOffer = mk({ customData: { file: 'https://storage.example.com/uploads/customers.csv' } }, { id: 5, company: 'Bug Busters' });
   await assert.rejects(customerExport({ db: noOffer, job: { event_id: 1 }, deps: { fetchImpl, now: new Date('2026-12-10'), notify: async () => {} } }), NeedsSetup);
 });
+
+test('offer: read from GHL when Grok filled it later; the sub-account value is rewritten before the first batch', async () => {
+  const db = reactDb({ id: 5, company: 'Bug Busters', ghl_location_id: 'loc1', ghl_contact_id: 'k1' });
+  const ghl = { async getFieldByName(id, name) { assert.equal(name, 'Barrier - Past Customer Offer'); return 'No offer'; } };
+  await reactivationList({ db, job: { client_id: 5 }, deps: { fetchImpl: frPast(30), ghl, notify: async () => {} } });
+  assert.equal(db.client.past_customer_offer, 'none');
+  const { reactivationBatch } = require('../code/handlers/clientJobs');
+  const filled = [];
+  const sub = { async fillCustomValues(v, o) { filled.push([v, o]); return { set: [], missing: [] }; }, async upsertContact() { return 'x'; }, async countTagged() { return 0; } };
+  await reactivationBatch({ db, job: { client_id: 5 }, deps: { sub, sleep: async () => {} } });
+  assert.deepEqual(filled[0], [{ 'Past Customer Offer': 'none' }, { force: ['Past Customer Offer'] }]);
+  await reactivationBatch({ db, job: { client_id: 5 }, deps: { sub, sleep: async () => {} } });
+  assert.equal(filled.length, 1); // only before the first batch
+});
+
+test('fillCustomValues: a forced value is rewritten when it differs; others are never overwritten', async () => {
+  const vals = [{ id: 'v1', name: 'Company Name', fieldKey: '{{ custom_values.company_name }}', value: 'Old' },
+    { id: 'v5', name: 'Past Customer Offer', fieldKey: '{{ custom_values.past_customer_offer }}', value: 'None' }];
+  const { sub, puts } = fakeSub(vals);
+  const out = await sub.fillCustomValues({ 'Company Name': 'New', 'Past Customer Offer': 'none' }, { force: ['Past Customer Offer'] });
+  assert.deepEqual(out.set, ['Past Customer Offer']);
+  assert.deepEqual(puts.map(([u, b]) => [u.split('/').pop(), b.value]), [['v5', 'none']]);
+});

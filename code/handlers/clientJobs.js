@@ -10,6 +10,7 @@ const { SubGhl } = require('../shared/subGhl');
 const { decrypt } = require('../shared/secrets');
 const { connectorFor } = require('../shared/software');
 const { pastFromCsv } = require('../shared/customerCsv');
+const { offerValue } = require('../shared/ghlPayload');
 const { parseGhlWebhook } = require('../shared/ghlPayload');
 const agency = require('../shared/agency');
 const { addTask, GBP_CONNECT, websiteTask, month1Tasks } = require('../shared/grokTasks');
@@ -97,7 +98,7 @@ async function templateValues({ db, job, deps = {} }) {
     'Bot URL': `${base}/hook/${secret}`,
     'Google Review Link': reviewLink(snap && snap.data.business.placeId),
     'Past Customer Offer': c.past_customer_offer || null,
-  });
+  }, { force: ['Past Customer Offer'] });
   if (out.missing.length) {
     await addTask(db, { clientId: c.id, kind: 'template_values', title: `${c.company}: fill ${out.missing.join(', ')}`, dedupeKey: `${c.id}:template_values`,
       instructions: `The bot couldn't find these for ${c.company}: ${out.missing.join(', ')}.
@@ -183,7 +184,16 @@ const A2P_TASK = (c) => `Before ${c.company}'s past customers get texts, check t
 3. All good: click Done. Anything else (pending, rejected, customer care only, no registration): mark "Can't do" and say which.`;
 
 // Both gates before anything is saved or sent: the offer is answered and Grok confirmed the texting registration.
-async function reactivationGates(db, c) {
+async function reactivationGates(db, c, deps = {}) {
+  if (!c.past_customer_offer && c.ghl_contact_id) {
+    // Grok may have filled the contact field after the onboarding form; GHL doesn't tell the bot, so look.
+    const v = await (deps.ghl || new Ghl()).getFieldByName(c.ghl_contact_id, 'Barrier - Past Customer Offer').catch(() => null);
+    const offer = v ? offerValue(v) : '';
+    if (offer) {
+      await db.query('update barrier.clients set past_customer_offer = $2, updated_at = now() where id = $1', [c.id, offer]);
+      c.past_customer_offer = offer;
+    }
+  }
   if (!c.past_customer_offer) {
     await addTask(db, { clientId: c.id, kind: 'past_offer', title: `${c.company}: get the past-customer offer`, dedupeKey: `${c.id}:past_offer`,
       instructions: `${c.company} didn't answer "Offer for past customers" on the onboarding form, so their past-customer texts can't start.
@@ -225,7 +235,7 @@ async function reactivationList({ db, job, deps = {} }) {
     await addTask(db, { clientId: c.id, kind: 'customer_export', title: `${c.company}: get their customer export`, instructions: EXPORT_TASK(c, c.job_software || (conn && conn.software)), dedupeKey: `${c.id}:customer_export` });
     return { waiting: 'customer export (Grok has the task)' };
   }
-  await reactivationGates(db, c);
+  await reactivationGates(db, c, deps);
   const now = deps.now || new Date();
   const past = (await k.api.pastCustomers(new Date(now.getTime() - 365 * 86400000), now)).filter((p) => digits(p.phone).length === 10 || p.email);
   return startReactivation(db, c, past, { source: conn.software, notify: deps.notify || alert });
@@ -261,7 +271,7 @@ async function customerExport({ db, job, deps = {} }) {
   const out = pastFromCsv(text, new Date(now.getTime() - 365 * 86400000));
   if (!out.ok) return bad(out.reason);
   if (!out.customers.length) return bad(`none of its ${out.counts.rows} rows is a past customer with a phone or email (${JSON.stringify(out.counts)})`);
-  await reactivationGates(db, c);
+  await reactivationGates(db, c, deps);
   const k = out.counts;
   return startReactivation(db, c, out.customers, { source: 'their customer export', notify,
     extra: ` From ${k.rows} rows: ${k.recent} served in the last year, ${k.commercial} commercial, ${k.noDate} with no readable date, ${k.noContact} with no phone or email, ${k.duplicate} duplicates.` });
@@ -283,6 +293,8 @@ async function reactivationBatch({ db, job, deps = {} }) {
   const st = c.reactivation || {};
   if (st.status !== 'running') return { skipped: `reactivation is ${st.status || 'not started'}` };
   const sub = deps.sub || await SubGhl.forClient(c, { fetchImpl: deps.fetchImpl, db });
+  // P1 reads the offer from the sub-account; make sure it matches before anyone is texted (the bot owns this value).
+  if (!st.day && sub.fillCustomValues) await sub.fillCustomValues({ 'Past Customer Offer': c.past_customer_offer || null }, { force: ['Past Customer Offer'] });
   const sent = Number((await db.query(`select count(*)::int as n from barrier.reactivation where client_id = $1 and status = 'added'`, [c.id])).rows[0].n);
   let size = st.size || BATCH_STEPS[0];
   if (sent) {
