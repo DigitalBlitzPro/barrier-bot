@@ -7,7 +7,7 @@ const { checkSite } = require('../shared/siteCheck');
 const { alert } = require('../shared/alert');
 const { Ghl } = require('../shared/ghl');
 const { SubGhl } = require('../shared/subGhl');
-const { decrypt } = require('../shared/secrets');
+const { decrypt, encrypt } = require('../shared/secrets');
 const { connectorFor } = require('../shared/software');
 const { pastFromCsv } = require('../shared/customerCsv');
 const { offerValue } = require('../shared/ghlPayload');
@@ -109,24 +109,41 @@ ${out.missing.includes('Owner Mobile') ? '- Owner Mobile: the owner\'s cell numb
 }
 
 // C12: test the job software key, then tell GHL (Software Status) so C10/C11 can text the client.
+// The connector for a saved connection; a refreshed Jobber token set is saved back encrypted.
+function connFor(db, conn, deps = {}) {
+  const save = async (secret) => db.query('update barrier.client_connections set secret_enc = $2, updated_at = now() where client_id = $1', [conn.client_id, encrypt(JSON.stringify(secret))]);
+  return connectorFor(conn.software, JSON.parse(decrypt(conn.secret_enc)), deps.fetchImpl, { onTokens: save, env: deps.env || process.env });
+}
+
+const jobberConnectLink = (c, env = process.env) => {
+  const base = (env.BARRIER_PUBLIC_URL || 'https://barrier-bot-production.up.railway.app').replace(/\/$/, '');
+  return `${base}/jobber/connect?c=${signClient(c.id, env)}`;
+};
+function signClient(id, env = process.env) {
+  const sig = require('crypto').createHmac('sha256', env.BARRIER_WEBHOOK_SECRET || '').update(`jobber:${id}`).digest('hex').slice(0, 20);
+  return `${id}.${sig}`;
+}
+
 async function softwareTest({ db, job, deps = {} }) {
   const c = await loadClient(db, job.client_id);
   const conn = (await db.query('select * from barrier.client_connections where client_id = $1', [c.id])).rows[0];
   if (!conn) throw new Error('no software connection saved');
-  const secret = JSON.parse(decrypt(conn.secret_enc));
   let status, reason = null;
   let kind;
   try {
-    const k = connectorFor(conn.software, secret, deps.fetchImpl);
+    const k = connFor(db, conn, deps);
     kind = k.kind;
-    if (k.kind === 'jobber') status = 'Jobber Link';
+    if (k.needsConnect) status = 'Jobber Connect';
     else if (!k.api) { status = 'Failed'; reason = `${conn.software} isn't connected automatically yet`; }
     else { await k.api.test(); status = 'Connected'; }
   } catch (e) { status = 'Failed'; reason = e.message.slice(0, 200); }
   await db.query(`update barrier.client_connections set status = $2, updated_at = now() where client_id = $1`,
-    [c.id, status === 'Connected' ? 'connected' : 'failed']);
+    [c.id, status === 'Connected' ? 'connected' : status === 'Jobber Connect' ? 'untested' : 'failed']);
   const ghl = deps.ghl || new Ghl();
-  await ghl.setFieldsByName(c.ghl_contact_id, { 'Barrier - Software Status': status });
+  // Jobber: C13 texts and emails the client this link to approve the Blitz Barrier app in Jobber.
+  const fields = { 'Barrier - Software Status': status };
+  if (status === 'Jobber Connect') fields['Barrier - Jobber Connect Link'] = jobberConnectLink(c, deps.env || process.env);
+  await ghl.setFieldsByName(c.ghl_contact_id, fields);
   await ghl.addTags(c.ghl_contact_id, ['barrier-software-update']);
   if (status === 'Failed') await (deps.notify || alert)('onboarding', `Software connection failed for ${c.company} (${conn.software}): ${reason}.`);
   return { software: conn.software, kind, status, reason };
@@ -139,7 +156,7 @@ async function softwareSync({ db, job, deps = {} }) {
   const c = await loadClient(db, job.client_id);
   const conn = (await db.query(`select * from barrier.client_connections where client_id = $1 and status = 'connected'`, [c.id])).rows[0];
   if (!conn) return { skipped: 'not connected' };
-  const k = connectorFor(conn.software, JSON.parse(decrypt(conn.secret_enc)), deps.fetchImpl);
+  const k = connFor(db, conn, deps);
   if (!k.api) return { skipped: k.kind };
   const sub = deps.sub || await SubGhl.forClient(c, { fetchImpl: deps.fetchImpl, db });
   const since = new Date((deps.now || new Date()).getTime() - 2 * 86400000);
@@ -230,7 +247,7 @@ const EXPORT_TASK = (c, software) => `${c.company} uses ${software || 'job softw
 async function reactivationList({ db, job, deps = {} }) {
   const c = await loadClient(db, job.client_id);
   const conn = (await db.query(`select * from barrier.client_connections where client_id = $1 and status = 'connected'`, [c.id])).rows[0];
-  const k = conn ? connectorFor(conn.software, JSON.parse(decrypt(conn.secret_enc)), deps.fetchImpl) : null;
+  const k = conn ? connFor(db, conn, deps) : null;
   if (!k || !k.api) {
     await addTask(db, { clientId: c.id, kind: 'customer_export', title: `${c.company}: get their customer export`, instructions: EXPORT_TASK(c, c.job_software || (conn && conn.software)), dedupeKey: `${c.id}:customer_export` });
     return { waiting: 'customer export (Grok has the task)' };
@@ -473,4 +490,4 @@ async function referral({ db, job, deps = {} }) {
   return { referrer: who ? who.id : null, given: ref };
 }
 
-module.exports = { customerExport, techReview, parseTechText, reactivationList, reactivationBatch, nextBatch, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };
+module.exports = { signClient, jobberConnectLink, customerExport, techReview, parseTechText, reactivationList, reactivationBatch, nextBatch, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };

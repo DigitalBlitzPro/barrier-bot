@@ -57,3 +57,6 @@ See `SETUP.md`.
   Waiting on Grok's template workflow R6. Sending texts through the conversations API is unverified.
 - Customer export built, offline tests only: route `client/customer-export`, job `customer_export` (CSV; columns matched by
   name). Waiting on Grok's "Past Customer Upload" form. GHL's file-upload link format in the webhook is unverified.
+- Jobber connector built (Dec 11), offline tests only: /jobber/connect and /jobber/callback (PKCE), shared/jobber.js reads
+  visits for review asks, the booked tag and past customers. First live check: connect Kenny's Jobber test account and
+  confirm the visits query fields (completedAt, isCompany, assignedUsers) against Jobber's real schema.

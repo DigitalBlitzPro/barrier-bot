@@ -53,6 +53,7 @@ async function checkKeys() {
     const r = await fetch('https://api.anthropic.com/v1/models?limit=1', { headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' }, signal: AbortSignal.timeout(20000) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
   }) : 'missing';
+  out.jobber_app = process.env.JOBBER_CLIENT_ID && process.env.JOBBER_CLIENT_SECRET ? 'set' : 'missing';
   out.ghl = await t(async () => {
     const { Ghl } = require('./shared/ghl');
     await new Ghl().fieldId('contact.barrier_scan_link');
@@ -275,6 +276,25 @@ function createServer({ runWithDb = withDb } = {}) {
       } catch (e) {
         console.error('[dash page]', e.message);
         res.writeHead(500, { 'Content-Type': 'text/plain' }); return res.end('Something went wrong loading this page.');
+      }
+    }
+    // Jobber connect flow: the client's Connect Jobber link, and Jobber sending them back.
+    const jm = req.method === 'GET' && /^\/jobber\/(connect|callback)(\?.*)?$/.exec(req.url || '');
+    if (jm) {
+      try {
+        const jo = require('./jobberOauth');
+        const q = new URL(req.url, 'http://x').searchParams;
+        const out = await runWithDb((db) => (jm[1] === 'connect' ? jo.connect(db, q) : jo.callback(db, q, {
+          notify: require('./shared/alert').alert, ghl: new (require('./shared/ghl').Ghl)(),
+          enqueue: (j) => require('./shared/queue').enqueueOnce(db, j),
+        })));
+        if (!out) return send(res, 503, { error: 'database not configured' });
+        if (out.location) { res.writeHead(302, { Location: out.location, 'Cache-Control': 'no-store' }); return res.end(); }
+        res.writeHead(out.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
+        return res.end(out.html);
+      } catch (e) {
+        console.error('[jobber]', e.message);
+        res.writeHead(500, { 'Content-Type': 'text/plain' }); return res.end('Something went wrong connecting Jobber. Digital Blitz has been told.');
       }
     }
     // Key check: tests each outside service with a free, read-only call. Shows only ok / the error, never a key.

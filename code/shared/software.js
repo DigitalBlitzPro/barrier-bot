@@ -4,7 +4,8 @@
 // (L1 stops texting a lead once they're on the schedule);
 // pastCustomers(cutoff) -> [{ customerId, firstName, lastName, phone, email, lastJobAt }]: residential customers with at least
 // one finished job and none since cutoff (P1 reactivation).
-// FieldRoutes and GorillaDesk are built. Jobber uses its own review link (status "Jobber Link"). The rest are not supported yet.
+// FieldRoutes/PestRoutes, GorillaDesk and Jobber (OAuth, shared/jobber.js) are built. The rest use the tech text and
+// the customer export (DECISIONS.md, Review engine).
 // Field names follow each vendor's public docs; verify against a live account before relying on them (STATUS.md).
 
 const json = async (res, what) => {
@@ -162,11 +163,14 @@ function gorillaDesk({ key }, fetchImpl = fetch) {
 }
 
 // conn: { software, secret: { key, token, subdomain } }
-function connectorFor(software, secret, fetchImpl) {
+// opts.onTokens(secret): Jobber only, saves a refreshed token set (see shared/jobber.js).
+function connectorFor(software, secret, fetchImpl, opts = {}) {
   const s = String(software || '').toLowerCase().replace(/[^a-z]/g, '');
   if (s.includes('fieldroutes') || s.includes('pestroutes')) return { kind: 'fieldroutes', api: fieldRoutes(secret, fetchImpl) };
   if (s.includes('gorilla')) return { kind: 'gorilladesk', api: gorillaDesk(secret, fetchImpl) };
-  if (s.includes('jobber')) return { kind: 'jobber', api: null };
+  if (s.includes('jobber')) return secret && secret.refreshToken
+    ? { kind: 'jobber', api: require('./jobber').jobber(secret, fetchImpl, opts) }
+    : { kind: 'jobber', api: null, needsConnect: true };
   return { kind: 'unsupported', api: null };
 }
 
