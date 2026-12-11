@@ -107,7 +107,7 @@ test('jobber connect: only a signed link starts it; the callback saves tokens, t
   assert.equal(jobs[0].type, 'software_sync');
 });
 
-test('software test: a Jobber client without tokens gets status "Jobber Connect" and their signed link', async () => {
+test('software test: a Jobber client without tokens gets status "Jobber Link" and their signed link', async () => {
   const { softwareTest } = require('../code/handlers/clientJobs');
   const db = { async query(sql) {
     if (/from barrier.clients/.test(sql)) return { rows: [{ id: 7, company: 'X', ghl_contact_id: 'k7' }] };
@@ -117,8 +117,8 @@ test('software test: a Jobber client without tokens gets status "Jobber Connect"
   const fields = [];
   const ghl = { async setFieldsByName(id, f) { fields.push(f); }, async addTags() {} };
   const out = await softwareTest({ db, job: { client_id: 7 }, deps: { ghl, env: ENV, notify: async () => {} } });
-  assert.equal(out.status, 'Jobber Connect');
-  assert.match(fields[0]['Barrier - Jobber Connect Link'], /^https:\/\/bot\.example\.com\/jobber\/connect\?c=7\.[a-f0-9]{20}$/);
+  assert.equal(out.status, 'Jobber Link');
+  assert.match(fields[0]['Barrier - Software Link'], /^https:\/\/bot\.example\.com\/jobber\/connect\?c=7\.[a-f0-9]{20}$/);
 });
 
 test('jobber check-only: reads and reports to Slack, never touches GHL or queues a sync', async () => {

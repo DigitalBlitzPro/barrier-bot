@@ -62,8 +62,8 @@ The one place for every rule. Newest decisions win; date each one.
 - Finished jobs from FieldRoutes or GorillaDesk become contacts in the client's sub-account with tag `review-eligible`;
   the template's Review Engine asks. A customer who reviewed or said "do not ask" is never asked again; one ask per job.
 - Jobber (Dec 11): a read-only Jobber app ("Blitz Barrier", Kenny's developer account; scopes Clients, Jobs, Scheduled
-  Items, read only). When a client picks Jobber, the software test sets Software Status "Jobber Connect" and the field
-  "Barrier - Jobber Connect Link" (a link signed for that client); C13 sends it. The client approves in Jobber, the bot saves
+  Items, read only). When a client picks Jobber, the software test sets Software Status "Jobber Link" and the field
+  "Barrier - Software Link" (a link signed for that client); C13's existing Jobber Link branch sends it. The client approves in Jobber, the bot saves
   the tokens encrypted (refresh tokens rotate, each new one saved) and sets "Connected". Unlisted Jobber apps are limited to
   5 paying Jobber accounts; past that, submit the app for Jobber's review. Railway: JOBBER_CLIENT_ID, JOBBER_CLIENT_SECRET.
   Check-only clients (`clients.check_only`, status prospect, ghl_contact_id `check:<name>`): Claude queues a

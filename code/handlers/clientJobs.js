@@ -133,16 +133,16 @@ async function softwareTest({ db, job, deps = {} }) {
   try {
     const k = connFor(db, conn, deps);
     kind = k.kind;
-    if (k.needsConnect) status = 'Jobber Connect';
+    if (k.needsConnect) status = 'Jobber Link';
     else if (!k.api) { status = 'Failed'; reason = `${conn.software} isn't connected automatically yet`; }
     else { await k.api.test(); status = 'Connected'; }
   } catch (e) { status = 'Failed'; reason = e.message.slice(0, 200); }
   await db.query(`update barrier.client_connections set status = $2, updated_at = now() where client_id = $1`,
-    [c.id, status === 'Connected' ? 'connected' : status === 'Jobber Connect' ? 'untested' : 'failed']);
+    [c.id, status === 'Connected' ? 'connected' : status === 'Jobber Link' ? 'untested' : 'failed']);
   const ghl = deps.ghl || new Ghl();
   // Jobber: C13 texts and emails the client this link to approve the Blitz Barrier app in Jobber.
   const fields = { 'Barrier - Software Status': status };
-  if (status === 'Jobber Connect') fields['Barrier - Jobber Connect Link'] = jobberConnectLink(c, deps.env || process.env);
+  if (status === 'Jobber Link') fields['Barrier - Software Link'] = jobberConnectLink(c, deps.env || process.env);
   await ghl.setFieldsByName(c.ghl_contact_id, fields);
   await ghl.addTags(c.ghl_contact_id, ['barrier-software-update']);
   if (status === 'Failed') await (deps.notify || alert)('onboarding', `Software connection failed for ${c.company} (${conn.software}): ${reason}.`);
