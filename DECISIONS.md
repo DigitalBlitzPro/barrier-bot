@@ -187,3 +187,5 @@ The one place for every rule. Newest decisions win; date each one.
 - The offer goes in P1's first text only, through the sub-account's custom value "Past Customer Offer". The bot owns that
   value: always lowercase `none` or the offer text, rewritten before the first batch. Nobody types it by hand.
 - Contact upserts never carry tags (an upsert can replace existing tags); tags go on in a second call.
+- Referrals from happy customers (Kenny, Dec 10): template P2 is referral asks only (no renewal text). R3 adds `barrier-referral`
+  when a matched review is 4 or 5 stars; P2 texts 3 days later and once more 90 days after. Asking for referrals, never rewarding reviews.
