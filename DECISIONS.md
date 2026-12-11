@@ -169,7 +169,13 @@ The one place for every rule. Newest decisions win; date each one.
   is on a scheduled or finished job in FieldRoutes or GorillaDesk gets `barrier-booked`, which ends L1's follow-up texts.
   L1 also stops on a reply, an opportunity moved to Booked/Won/Lost, or a GHL calendar booking (other software).
 - Past customers (Kenny, Dec 10): a residential customer with at least one finished job and none in the last 12 months.
-  A week after month 1 starts, the bot reads them from FieldRoutes or GorillaDesk (up to 5 years back, at most 3,000) and adds
-  them to the client's sub-account tagged `barrier-reactivation`; P1 texts 100 a day. Once per client. Other software: skipped.
-  The same list is the audience for the past-customer offer.
+  A week after month 1 starts, the bot reads them from FieldRoutes or GorillaDesk (up to 5 years back, at most 3,000).
+  Other software: a customer export from the client instead (not built yet). The same list gets the past-customer offer.
+- Before anything is sent, two gates: the client's past-customer offer is answered (onboarding form field
+  "Barrier - Past Customer Offer", required; "none" = plain check-up reminder), and Grok confirms the sub-account's A2P brand
+  and campaign are approved for marketing. Either missing: a Grok task, and nothing goes out.
+- Pacing (Kenny, Dec 10, to avoid carrier flags): the bot, not P1, sets the pace. Daily batches of 25, then 50, then 100,
+  growing only while opt-outs stay at or under 2% and bad numbers at or under 10% (held otherwise). Over 4% opt-outs or 20% bad
+  numbers pauses that client and alerts #barrier-onboarding; only Kenny restarts it.
+- The offer goes in P1's first text only, through the sub-account's custom value "Past Customer Offer".
 - Contact upserts never carry tags (an upsert can replace existing tags); tags go on in a second call.

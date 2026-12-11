@@ -92,6 +92,15 @@ class SubGhl {
     return [...out.values()];
   }
 
+  // How many contacts carry ALL of these tags (e.g. barrier-reactivation + barrier-sms-opted-out).
+  async countTagged(tags) {
+    const r = await this.call('POST', '/contacts/search', { locationId: this.locationId, pageLimit: 1,
+      filters: tags.map((t) => ({ field: 'tags', operator: 'contains', value: [t] })) });
+    const n = Number(r.total ?? r.meta?.total);
+    if (!Number.isFinite(n)) throw new Error('GHL contact search gave no total');
+    return n;
+  }
+
   async addTags(contactId, tags) {
     return this.call('POST', `/contacts/${contactId}/tags`, { tags });
   }
@@ -106,7 +115,7 @@ class SubGhl {
     for (const [name, value] of Object.entries(values)) {
       const key = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
       const cur = list.find((v) => keyOf(v) === key) || list.find((v) => String(v.name).trim().toLowerCase() === name.trim().toLowerCase());
-      if (!cur) throw new Error(`custom value "${name}" is missing from the sub-account (the BARRIER Template snapshot should have it)`);
+      if (!cur) throw new NeedsSetup(`custom value "${name}" is missing from the sub-account. Add it to the BARRIER Template sub-account and update the snapshot.`);
       if (String(cur.value || '').trim()) continue;
       if (!value) { missing.push(name); continue; }
       await this.call('PUT', `/locations/${this.locationId}/customValues/${cur.id}`, { name: cur.name, value });

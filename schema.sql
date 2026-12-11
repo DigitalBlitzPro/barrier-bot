@@ -248,3 +248,26 @@ end $$;
 
 -- Founding clients (Dec 3): first 5 paying clients, first month free. Migration barrier_founding.
 alter table barrier.clients add column if not exists founding boolean not null default false;
+
+-- Past-customer reactivation (Dec 10). Migration barrier_reactivation.
+alter table barrier.clients add column if not exists past_customer_offer text;           -- 'none' = no offer, just a check-up
+alter table barrier.clients add column if not exists reactivation jsonb not null default '{}'::jsonb; -- {status, size, day}
+create table if not exists barrier.reactivation (
+  id bigserial primary key,
+  client_id bigint not null references barrier.clients(id),
+  customer_id text not null,                      -- fr:123 / gd:456
+  first_name text, last_name text, phone text, email text,
+  last_job_at text,
+  status text not null default 'pending' check (status in ('pending','added')),
+  added_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (client_id, customer_id)
+);
+create index if not exists reactivation_pending on barrier.reactivation (client_id, id) where status = 'pending';
+do $$ begin
+  alter table barrier.reactivation enable row level security;
+  grant select, insert, update, delete on barrier.reactivation to barrier_bot;
+  grant usage, select on sequence barrier.reactivation_id_seq to barrier_bot;
+  drop policy if exists barrier_bot_all on barrier.reactivation;
+  create policy barrier_bot_all on barrier.reactivation for all to barrier_bot using (true) with check (true);
+end $$;

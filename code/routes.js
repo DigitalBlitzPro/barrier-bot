@@ -8,7 +8,7 @@ const { encrypt } = require('./shared/secrets');
 const COLS = new Set(['company', 'owner_name', 'phone', 'email', 'website', 'website_platform', 'gbp_url', 'registered_city',
   'service_cities', 'services_offered', 'growth_services', 'job_software', 'has_phone_system', 'competitors', 'brand_voice',
   'guarantees', 'approved_safety_wording', 'review_requests_now', 'review_tool_name', 'ask_commercial', 'legal_name', 'ein',
-  'business_type', 'street_address', 'city', 'state', 'postal_code', 'start_date', 'status', 'plan', 'humor']);
+  'business_type', 'street_address', 'city', 'state', 'postal_code', 'start_date', 'status', 'plan', 'humor', 'past_customer_offer']);
 
 // Statuses only move forward through onboarding; pause and cancel can happen any time.
 const ORDER = ['prospect', 'purchased', 'onboarded', 'active'];

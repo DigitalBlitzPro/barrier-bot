@@ -25,6 +25,7 @@ module.exports = {
   create_subaccount: jobs.createSubaccount,
   template_values: jobs.templateValues,
   reactivation_list: jobs.reactivationList,
+  reactivation_batch: jobs.reactivationBatch,
   software_test: jobs.softwareTest,
   software_sync: jobs.softwareSync,
   review_done: jobs.reviewDone,

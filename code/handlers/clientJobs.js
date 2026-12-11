@@ -95,12 +95,13 @@ async function templateValues({ db, job, deps = {} }) {
     'Owner Mobile': c.phone || null,
     'Bot URL': `${base}/hook/${secret}`,
     'Google Review Link': reviewLink(snap && snap.data.business.placeId),
+    'Past Customer Offer': c.past_customer_offer || null,
   });
   if (out.missing.length) {
     await addTask(db, { clientId: c.id, kind: 'template_values', title: `${c.company}: fill ${out.missing.join(', ')}`, dedupeKey: `${c.id}:template_values`,
       instructions: `The bot couldn't find these for ${c.company}: ${out.missing.join(', ')}.
 In GoHighLevel, switch to the sub-account "${c.company}" and go to Settings > Custom Values.
-${out.missing.includes('Owner Mobile') ? '- Owner Mobile: the owner\'s cell number, from the onboarding form or the kickoff call. Owner alerts (new leads, missed calls, reviews) text this number.\n' : ''}${out.missing.includes('Google Review Link') ? '- Google Review Link: open their Google Business Profile, click "Ask for reviews" (or "Get more reviews"), copy the link and paste it here.\n' : ''}Save, then click Done here.` });
+${out.missing.includes('Owner Mobile') ? '- Owner Mobile: the owner\'s cell number, from the onboarding form or the kickoff call. Owner alerts (new leads, missed calls, reviews) text this number.\n' : ''}${out.missing.includes('Past Customer Offer') ? '- Past Customer Offer: ask the client what past customers get (e.g. "$50 off your next treatment"), or type none for a plain check-up reminder. Also put it on their contact in the Digital Blitz account (Barrier - Past Customer Offer), so reactivation can start.\n' : ''}${out.missing.includes('Google Review Link') ? '- Google Review Link: open their Google Business Profile, click "Ask for reviews" (or "Get more reviews"), copy the link and paste it here.\n' : ''}Save, then click Done here.` });
   }
   return out;
 }
@@ -167,30 +168,99 @@ async function softwareSync({ db, job, deps = {} }) {
   return { found: jobs.length, asked, skipped, booked, ...(bookedError ? { bookedError } : {}) };
 }
 
-// Once per client: residential customers with no finished job in 12 months -> contacts in the client's sub-account
-// tagged barrier-reactivation (P1 sends 100 a day). Only FieldRoutes and GorillaDesk can be read; other software is skipped.
+// Past customers (DECISIONS.md, Client sub-account): residential customers with no finished job in 12 months.
+// reactivation_list (once, a week after month 1 starts) checks the offer and the texting registration, then saves the list.
+// reactivation_batch (daily) adds the next batch to the client's sub-account tagged barrier-reactivation, so P1 texts them.
+// Batches start small and only grow while opt-outs and bad numbers stay low; too many opt-outs pause the client.
 const REACTIVATION_CAP = 3000;
+const BATCH_STEPS = [25, 50, 100];
+const LIMITS = { holdOptOut: 0.02, holdBad: 0.10, pauseOptOut: 0.04, pauseBad: 0.20, minSent: 25 };
+
+const A2P_TASK = (c) => `Before ${c.company}'s past customers get texts, check their texting registration:
+1. In GoHighLevel, switch to the sub-account "${c.company}". Go to Settings > Phone System (or Trust Center) > A2P 10DLC.
+2. The Brand and the Campaign must both show Approved, and the campaign's use case must allow marketing ("Marketing" or "Mixed").
+3. All good: click Done. Anything else (pending, rejected, customer care only, no registration): mark "Can't do" and say which.`;
+
 async function reactivationList({ db, job, deps = {} }) {
   const c = await loadClient(db, job.client_id);
   const conn = (await db.query(`select * from barrier.client_connections where client_id = $1 and status = 'connected'`, [c.id])).rows[0];
   if (!conn) return { skipped: 'no connected job software' };
   const k = connectorFor(conn.software, JSON.parse(decrypt(conn.secret_enc)), deps.fetchImpl);
   if (!k.api) return { skipped: `${k.kind} can't be read` };
+  if (!c.past_customer_offer) {
+    await addTask(db, { clientId: c.id, kind: 'past_offer', title: `${c.company}: get the past-customer offer`, dedupeKey: `${c.id}:past_offer`,
+      instructions: `${c.company} didn't answer "Offer for past customers" on the onboarding form, so their past-customer texts can't start.
+1. Ask the client (or Kenny) what past customers get, e.g. "$50 off your next treatment", or "none" for a plain check-up reminder.
+2. In the Digital Blitz GHL account, open ${c.company}'s contact and fill "Barrier - Past Customer Offer". Type none for no offer.
+3. Click Done here.` });
+    throw new NeedsSetup(`${c.company} has no past-customer offer yet (onboarding form). Grok has the task.`);
+  }
+  const a2p = (await db.query(`select status, note from barrier.grok_tasks where dedupe_key = $1`, [`${c.id}:a2p`])).rows[0];
+  if (!a2p) await addTask(db, { clientId: c.id, kind: 'a2p_check', title: `${c.company}: check texting registration (A2P)`, instructions: A2P_TASK(c), dedupeKey: `${c.id}:a2p` });
+  if (!a2p || a2p.status !== 'done') throw new NeedsSetup(`${c.company}'s texting registration isn't confirmed yet${a2p && a2p.status === 'cant' ? ` (Grok: ${a2p.note || 'can\'t do'})` : ''}.`);
   const now = deps.now || new Date();
   const past = (await k.api.pastCustomers(new Date(now.getTime() - 365 * 86400000), now)).filter((p) => digits(p.phone).length === 10 || p.email);
-  const sub = deps.sub || await SubGhl.forClient(c, { fetchImpl: deps.fetchImpl, db });
-  const pause = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
   const list = past.slice(0, REACTIVATION_CAP);
-  let added = 0;
   for (const p of list) {
-    await sub.upsertContact({ firstName: p.firstName, lastName: p.lastName, phone: p.phone, email: p.email, tags: ['barrier-reactivation'] });
+    await db.query(`insert into barrier.reactivation (client_id, customer_id, first_name, last_name, phone, email, last_job_at)
+      values ($1, $2, $3, $4, $5, $6, $7) on conflict (client_id, customer_id) do nothing`,
+      [c.id, p.customerId, p.firstName || null, p.lastName || null, p.phone || null, p.email || null, p.lastJobAt || null]);
+  }
+  await db.query(`update barrier.clients set reactivation = $2 where id = $1`, [c.id, JSON.stringify({ status: 'running', size: BATCH_STEPS[0], day: 0 })]);
+  await enqueueOnce(db, { type: 'reactivation_batch', clientId: c.id, dedupeKey: `${c.id}:react:1` });
+  await (deps.notify || alert)('onboarding', `${c.company}: ${list.length} past customers (no job in 12 months) are lined up for reactivation`
+    + `${past.length > list.length ? ` (capped at ${REACTIVATION_CAP} of ${past.length})` : ''}. Starting at ${BATCH_STEPS[0]} a day and growing only while opt-outs stay low.`);
+  return { found: past.length, saved: list.length };
+}
+
+// Pure: next batch size and whether to pause, from what the earlier batches got back.
+function nextBatch({ size, sent, optedOut, bad }) {
+  if (sent < LIMITS.minSent) return { size, pause: null };
+  const o = optedOut / sent, b = bad / sent;
+  const pct = (x) => `${Math.round(x * 1000) / 10}%`;
+  if (o > LIMITS.pauseOptOut) return { size, pause: `${pct(o)} opted out` };
+  if (b > LIMITS.pauseBad) return { size, pause: `${pct(b)} of numbers were bad` };
+  if (o > LIMITS.holdOptOut || b > LIMITS.holdBad) return { size, pause: null, held: true };
+  return { size: BATCH_STEPS.find((s) => s > size) || size, pause: null };
+}
+
+async function reactivationBatch({ db, job, deps = {} }) {
+  const c = await loadClient(db, job.client_id);
+  const st = c.reactivation || {};
+  if (st.status !== 'running') return { skipped: `reactivation is ${st.status || 'not started'}` };
+  const sub = deps.sub || await SubGhl.forClient(c, { fetchImpl: deps.fetchImpl, db });
+  const sent = Number((await db.query(`select count(*)::int as n from barrier.reactivation where client_id = $1 and status = 'added'`, [c.id])).rows[0].n);
+  let size = st.size || BATCH_STEPS[0];
+  if (sent) {
+    const [optedOut, bad] = [await sub.countTagged(['barrier-reactivation', 'barrier-sms-opted-out']), await sub.countTagged(['barrier-reactivation', 'barrier-invalid-number'])];
+    const n = nextBatch({ size, sent, optedOut, bad });
+    if (n.pause) {
+      await db.query(`update barrier.clients set reactivation = $2 where id = $1`, [c.id, JSON.stringify({ ...st, status: 'paused', reason: n.pause })]);
+      await (deps.notify || alert)('onboarding', `${c.company}: past-customer texts PAUSED after ${sent} sent: ${n.pause}. Nothing more goes out until Kenny decides.`);
+      return { paused: n.pause, sent };
+    }
+    size = n.size;
+  }
+  const rows = (await db.query(`select * from barrier.reactivation where client_id = $1 and status = 'pending' order by id limit $2`, [c.id, size])).rows;
+  const pause = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  let added = 0;
+  for (const r of rows) {
+    await sub.upsertContact({ firstName: r.first_name, lastName: r.last_name, phone: r.phone, email: r.email, tags: ['barrier-reactivation'] });
+    await db.query(`update barrier.reactivation set status = 'added', added_at = now() where id = $1`, [r.id]);
     added++;
     if (added % 40 === 0) await pause(5000); // GHL allows about 100 calls per 10 seconds per sub-account
   }
-  const days = Math.ceil(added / 100);
-  await (deps.notify || alert)('onboarding', `${c.company}: ${added} past customers (no job in 12 months) went into reactivation`
-    + `${past.length > list.length ? ` (capped at ${REACTIVATION_CAP} of ${past.length})` : ''}. P1 texts 100 a day, so about ${days} day${days === 1 ? '' : 's'}.`);
-  return { found: past.length, added };
+  const left = Number((await db.query(`select count(*)::int as n from barrier.reactivation where client_id = $1 and status = 'pending'`, [c.id])).rows[0].n);
+  const day = (st.day || 0) + 1;
+  if (!left) {
+    await db.query(`update barrier.clients set reactivation = $2 where id = $1`, [c.id, JSON.stringify({ status: 'done', size, day })]);
+    await (deps.notify || alert)('onboarding', `${c.company}: all ${sent + added} past customers have been added to reactivation.`);
+    return { added, left: 0, done: true };
+  }
+  await db.query(`update barrier.clients set reactivation = $2 where id = $1`, [c.id, JSON.stringify({ status: 'running', size, day })]);
+  const now = deps.now || new Date();
+  await enqueueOnce(db, { type: 'reactivation_batch', clientId: c.id, dedupeKey: `${c.id}:react:${day + 1}`, runAfter: new Date(now.getTime() + 86400000).toISOString() });
+  return { added, left, size };
 }
 
 async function markBooked(sub, jobs, now) {
@@ -282,4 +352,4 @@ async function referral({ db, job, deps = {} }) {
   return { referrer: who ? who.id : null, given: ref };
 }
 
-module.exports = { reactivationList, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };
+module.exports = { reactivationList, reactivationBatch, nextBatch, referral, startMonth1, accessCheck, createSubaccount, templateValues, reviewLink, softwareTest, softwareSync, reviewDone, reviewDoNotAsk, reviewApproval, photoIntake };

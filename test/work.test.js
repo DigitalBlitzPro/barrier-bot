@@ -346,22 +346,23 @@ const TEMPLATE_VALUES = () => [
   { id: 'v2', name: 'Owner Mobile', fieldKey: '{{ custom_values.owner_mobile }}', value: '' },
   { id: 'v3', name: 'Bot URL', fieldKey: '{{ custom_values.bot_url }}', value: '' },
   { id: 'v4', name: 'Google Review Link', fieldKey: '{{ custom_values.google_review_link }}', value: 'https://g.page/r/handset' },
+  { id: 'v5', name: 'Past Customer Offer', fieldKey: '{{ custom_values.past_customer_offer }}', value: '' },
 ];
 
 test('template values: fills blanks only, builds the bot URL and review link, never overwrites', async () => {
   const { sub, puts } = fakeSub(TEMPLATE_VALUES());
   const tasks = [];
   const db = { async query(sql, p) {
-    if (/from barrier.clients/.test(sql)) return { rows: [{ id: 1, company: 'Bug Busters', phone: '+16165551234' }] };
+    if (/from barrier.clients/.test(sql)) return { rows: [{ id: 1, company: 'Bug Busters', phone: '+16165551234', past_customer_offer: 'none' }] };
     if (/from barrier.snapshots/.test(sql)) return { rows: [{ data: { business: { placeId: 'ChIJabc' } } }] };
     if (/grok_tasks/.test(sql)) tasks.push(p);
     return { rows: [] };
   } };
   const env = { BARRIER_WEBHOOK_SECRET: 's'.repeat(30), BARRIER_PUBLIC_URL: 'https://bot.example.com/' };
   const out = await templateValues({ db, job: { client_id: 1 }, deps: { sub, env } });
-  assert.deepEqual(out, { set: ['Company Name', 'Owner Mobile', 'Bot URL'], missing: [] });
+  assert.deepEqual(out, { set: ['Company Name', 'Owner Mobile', 'Bot URL', 'Past Customer Offer'], missing: [] });
   assert.deepEqual(puts.map(([u, b]) => [u.split('/').pop(), b.value]),
-    [['v1', 'Bug Busters'], ['v2', '+16165551234'], ['v3', `https://bot.example.com/hook/${'s'.repeat(30)}`]]);
+    [['v1', 'Bug Busters'], ['v2', '+16165551234'], ['v3', `https://bot.example.com/hook/${'s'.repeat(30)}`], ['v5', 'none']]);
   assert.equal(tasks.length, 0);
   assert.equal(reviewLink('ChIJabc'), 'https://search.google.com/local/writereview?placeid=ChIJabc');
 });
@@ -376,9 +377,9 @@ test('template values: what the bot does not know goes to one Grok task; no secr
     return { rows: [] };
   } };
   const out = await templateValues({ db, job: { client_id: 1 }, deps: { sub, env: { BARRIER_WEBHOOK_SECRET: 's'.repeat(30) } } });
-  assert.deepEqual(out.missing, ['Owner Mobile', 'Google Review Link']);
+  assert.deepEqual(out.missing, ['Owner Mobile', 'Google Review Link', 'Past Customer Offer']);
   assert.equal(tasks.length, 1);
-  assert.match(tasks[0][3], /Owner Mobile[\s\S]*Google Review Link/);
+  assert.match(tasks[0][3], /Owner Mobile[\s\S]*Past Customer Offer[\s\S]*Google Review Link/);
   await assert.rejects(templateValues({ db, job: { client_id: 1 }, deps: { sub, env: {} } }), NeedsSetup);
 });
 
@@ -455,28 +456,91 @@ test('past customers (GorillaDesk): pages through jobs, keeps the latest finishe
   assert.deepEqual(out.map((p) => [p.customerId, p.lastJobAt]), [['gd:5', '2025-04-01']]); // Cy never had a finished job
 });
 
-test('reactivation list: tags past customers once, skips unreachable ones, tells Slack', async () => {
-  const client = { id: 5, company: 'Bug Busters', ghl_location_id: 'loc1' };
+// In-memory stand-in for the reactivation tables.
+function reactDb(client, { a2p = 'done' } = {}) {
+  const rows = []; const jobs = []; const tasks = [];
   const conn = { software: 'FieldRoutes', secret_enc: encrypt(JSON.stringify({ key: 'k', token: 't', subdomain: 'acme' })) };
-  const db = { async query(sql) {
+  return { rows, jobs, tasks, client, async query(sql, p = []) {
     if (/from barrier.clients/.test(sql)) return { rows: [client] };
     if (/from barrier.client_connections/.test(sql)) return { rows: [conn] };
+    if (/select status, note from barrier.grok_tasks/.test(sql)) return { rows: a2p ? [{ status: a2p, note: null }] : [] };
+    if (/insert into barrier.grok_tasks/.test(sql)) { tasks.push(p); return { rows: [{ id: tasks.length }] }; }
+    if (/insert into barrier.reactivation/.test(sql)) { if (!rows.some((r) => r.customer_id === p[1])) rows.push({ id: rows.length + 1, customer_id: p[1], first_name: p[2], phone: p[4], email: p[5], status: 'pending' }); return { rows: [] }; }
+    if (/update barrier.clients set reactivation/.test(sql)) { client.reactivation = JSON.parse(p[1]); return { rows: [] }; }
+    if (/count\(\*\).*status = 'added'/.test(sql)) return { rows: [{ n: rows.filter((r) => r.status === 'added').length }] };
+    if (/count\(\*\).*status = 'pending'/.test(sql)) return { rows: [{ n: rows.filter((r) => r.status === 'pending').length }] };
+    if (/select \* from barrier.reactivation/.test(sql)) return { rows: rows.filter((r) => r.status === 'pending').slice(0, p[1]) };
+    if (/update barrier.reactivation set status = 'added'/.test(sql)) { rows.find((r) => r.id === p[0]).status = 'added'; return { rows: [] }; }
+    if (/insert into barrier.jobs/.test(sql)) { jobs.push(p); return { rows: [{ id: jobs.length }] }; }
     return { rows: [] };
   } };
+}
+const frPast = (n) => {
   const res = {
-    'appointment/search': { appointmentIDs: [1, 2] },
-    'appointment/get': { appointments: [{ status: 1, customerID: 1, dateCompleted: '2025-01-01' }, { status: 1, customerID: 2, dateCompleted: '2025-01-01' }] },
-    'customer/get': { customers: [{ customerID: 1, fname: 'A', phone1: '6165550101' }, { customerID: 2, fname: 'NoContact' }] },
+    'appointment/search': { appointmentIDs: Array.from({ length: n + 1 }, (_, i) => i + 1) },
+    'appointment/get': { appointments: [...Array.from({ length: n }, (_, i) => ({ status: 1, customerID: i + 1, dateCompleted: '2025-01-01' })), { status: 1, customerID: 999, dateCompleted: '2025-01-01' }] },
+    'customer/get': { customers: [...Array.from({ length: n }, (_, i) => ({ customerID: i + 1, fname: `C${i + 1}`, phone1: `616555${String(1000 + i).padStart(4, '0')}` })), { customerID: 999, fname: 'NoContact' }] },
   };
-  const fetchImpl = async (url) => ({ ok: true, status: 200, text: async () => JSON.stringify(res[url.split('/api/')[1]]) });
-  const ups = []; const notes = [];
-  const sub = { async upsertContact(c) { ups.push(c); return 'x'; } };
-  const out = await reactivationList({ db, job: { client_id: 5 }, deps: { fetchImpl, sub, now: new Date('2026-12-10'), notify: async (ch, m) => notes.push([ch, m]), sleep: async () => {} } });
-  assert.deepEqual(out, { found: 1, added: 1 });
-  assert.deepEqual(ups[0].tags, ['barrier-reactivation']);
-  assert.match(notes[0][1], /Bug Busters: 1 past customers/);
-  const none = { async query(sql) { return { rows: /from barrier.clients/.test(sql) ? [client] : [] }; } };
+  return async (url) => ({ ok: true, status: 200, text: async () => JSON.stringify(res[url.split('/api/')[1]]) });
+};
+
+test('reactivation list waits for the offer and the texting check, then saves the list and starts small', async () => {
+  const noOffer = reactDb({ id: 5, company: 'Bug Busters', ghl_location_id: 'loc1' });
+  await assert.rejects(reactivationList({ db: noOffer, job: { client_id: 5 }, deps: { fetchImpl: frPast(2) } }), NeedsSetup);
+  assert.equal(noOffer.tasks[0][1], 'past_offer');
+  const noA2p = reactDb({ id: 5, company: 'Bug Busters', ghl_location_id: 'loc1', past_customer_offer: 'none' }, { a2p: null });
+  await assert.rejects(reactivationList({ db: noA2p, job: { client_id: 5 }, deps: { fetchImpl: frPast(2) } }), /registration/);
+  assert.equal(noA2p.tasks[0][1], 'a2p_check');
+  assert.equal(noA2p.rows.length, 0); // nothing saved before the checks pass
+  const db = reactDb({ id: 5, company: 'Bug Busters', ghl_location_id: 'loc1', past_customer_offer: '$50 off' });
+  const notes = [];
+  const out = await reactivationList({ db, job: { client_id: 5 }, deps: { fetchImpl: frPast(60), now: new Date('2026-12-10'), notify: async (ch, m) => notes.push(m) } });
+  assert.deepEqual(out, { found: 60, saved: 60 }); // NoContact dropped
+  assert.deepEqual(db.client.reactivation, { status: 'running', size: 25, day: 0 });
+  assert.equal(db.jobs[0][0], 'reactivation_batch');
+  assert.match(notes[0], /60 past customers .* Starting at 25 a day/);
+  const none = { async query(sql) { return { rows: /from barrier.clients/.test(sql) ? [{ id: 5 }] : [] }; } };
   assert.deepEqual(await reactivationList({ db: none, job: { client_id: 5 } }), { skipped: 'no connected job software' });
+});
+
+test('next batch: grows 25 -> 50 -> 100 while clean, holds when borderline, pauses on too many opt-outs', () => {
+  const { nextBatch } = require('../code/handlers/clientJobs');
+  assert.deepEqual(nextBatch({ size: 25, sent: 25, optedOut: 0, bad: 1 }), { size: 50, pause: null });
+  assert.deepEqual(nextBatch({ size: 50, sent: 75, optedOut: 1, bad: 2 }), { size: 100, pause: null });
+  assert.deepEqual(nextBatch({ size: 100, sent: 175, optedOut: 1, bad: 1 }), { size: 100, pause: null });
+  assert.equal(nextBatch({ size: 50, sent: 75, optedOut: 2, bad: 0 }).held, true); // 2.7% opted out: hold at 50
+  assert.equal(nextBatch({ size: 50, sent: 75, optedOut: 4, bad: 0 }).pause, '5.3% opted out');
+  assert.equal(nextBatch({ size: 50, sent: 75, optedOut: 0, bad: 16 }).pause, '21.3% of numbers were bad');
+  assert.deepEqual(nextBatch({ size: 25, sent: 10, optedOut: 5, bad: 0 }), { size: 25, pause: null }); // too few to judge
+});
+
+test('reactivation batches: tag each customer once, grow, pause and stop when done', async () => {
+  const { reactivationBatch } = require('../code/handlers/clientJobs');
+  const db = reactDb({ id: 5, company: 'Bug Busters', ghl_location_id: 'loc1', past_customer_offer: 'none' });
+  await reactivationList({ db, job: { client_id: 5 }, deps: { fetchImpl: frPast(80), notify: async () => {} } });
+  const tagged = []; let counts = { 'barrier-sms-opted-out': 0, 'barrier-invalid-number': 0 }; const notes = [];
+  const sub = { async upsertContact(c) { tagged.push(c.phone); assert.deepEqual(c.tags, ['barrier-reactivation']); return 'x'; },
+    async countTagged(t) { return counts[t[1]]; } };
+  const deps = { sub, sleep: async () => {}, notify: async (ch, m) => notes.push(m), now: new Date('2026-12-17') };
+  assert.deepEqual(await reactivationBatch({ db, job: { client_id: 5 }, deps }), { added: 25, left: 55, size: 25 });
+  assert.deepEqual(await reactivationBatch({ db, job: { client_id: 5 }, deps }), { added: 50, left: 5, size: 50 });
+  counts = { 'barrier-sms-opted-out': 4, 'barrier-invalid-number': 0 }; // 4 of 75 = 5.3%
+  assert.equal((await reactivationBatch({ db, job: { client_id: 5 }, deps })).paused, '5.3% opted out');
+  assert.equal(db.client.reactivation.status, 'paused');
+  assert.match(notes.at(-1), /PAUSED after 75 sent/);
+  assert.match((await reactivationBatch({ db, job: { client_id: 5 }, deps })).skipped, /paused/);
+  assert.equal(new Set(tagged).size, 75);
+  db.client.reactivation = { status: 'running', size: 50, day: 2 }; counts = { 'barrier-sms-opted-out': 1, 'barrier-invalid-number': 0 };
+  assert.deepEqual(await reactivationBatch({ db, job: { client_id: 5 }, deps }), { added: 5, left: 0, done: true });
+  assert.equal(db.client.reactivation.status, 'done');
+});
+
+test('past-customer offer from the onboarding form: text kept, "no offer" answers become none', () => {
+  const { offerValue, parseGhlWebhook } = require('../code/shared/ghlPayload');
+  assert.equal(offerValue('None'), 'none');
+  assert.equal(offerValue('No offer, just a check-up reminder'), 'none');
+  assert.equal(offerValue('$50 off your next treatment.'), '$50 off your next treatment');
+  assert.equal(parseGhlWebhook({ contact_id: 'c', 'Barrier - Past Customer Offer': 'n/a' }).fields.past_customer_offer, 'none');
 });
 
 test('upsertContact never sends tags with the upsert (it could wipe existing ones); adds them after', async () => {

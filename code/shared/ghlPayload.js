@@ -32,6 +32,7 @@ const FIELD_MAP = {
   state: ['state'],
   postal_code: ['postal_code', 'Postal Code'],
   start_date: ['Barrier - Start Date'],
+  past_customer_offer: ['Barrier - Past Customer Offer'],
 };
 
 const LIST_FIELDS = new Set(['service_cities', 'services_offered', 'growth_services']);
@@ -76,6 +77,13 @@ function isGbpLink(v) {
   return GBP_HOSTS.some((re) => re.test(host));
 }
 
+// The onboarding form's past-customer offer: the offer text, or 'none' when the client chose no offer.
+function offerValue(v) {
+  const s = String(v).trim().replace(/\s+/g, ' ');
+  if (!s) return '';
+  return /^(none|no offer|no|n\/a|na|no thanks|-)\b\.?$|^no offer\b/i.test(s) ? 'none' : s.replace(/[.!]+$/, '');
+}
+
 function digitsOnly(v) {
   return String(v).replace(/\D/g, '');
 }
@@ -91,6 +99,7 @@ function parseGhlWebhook(body) {
     if (LIST_FIELDS.has(col)) v = toList(v);
     else if (YES_NO_FIELDS.has(col)) v = toYesNo(v);
     else if (col === 'ein') v = digitsOnly(v);
+    else if (col === 'past_customer_offer') v = offerValue(v);
     else v = String(v).trim();
     if (v === null || v === '' || (Array.isArray(v) && !v.length)) continue;
     fields[col] = v;
@@ -102,4 +111,4 @@ function parseGhlWebhook(body) {
   return { contactId, locationId, fields, raw: flat };
 }
 
-module.exports = { parseGhlWebhook, isGbpLink, FIELD_MAP };
+module.exports = { parseGhlWebhook, isGbpLink, offerValue, FIELD_MAP };
