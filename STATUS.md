@@ -50,6 +50,6 @@ See `SETUP.md`.
   To check on the first live run: GHL contact search filter shape (tags contains, dateAdded range), FieldRoutes
   pending appointments (status 0 with a date filter), GorillaDesk job status labels for cancelled jobs.
 - Reactivation built, offline tests only: `reactivation_list` (a week after month 1 starts, offer + A2P gates) and daily
-  `reactivation_batch` (25 -> 50 -> 100, pauses on opt-outs). GHL contact search `total` for the opt-out count is unverified. To check on the first live
+  `reactivation_batch` (25 -> 50 -> 100, pauses on opt-outs). Migration barrier_reactivation applied Dec 10. GHL contact search `total` for the opt-out count is unverified. To check on the first live
   run: FieldRoutes `appointment/search` returning appointmentIDs and `appointment/get` in batches of 1,000; GorillaDesk paging
   over several years of jobs; P1 must be published in the client's sub-account before the tags land (tag triggers don't fire later).
